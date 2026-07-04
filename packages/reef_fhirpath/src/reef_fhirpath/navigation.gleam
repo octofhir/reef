@@ -77,7 +77,16 @@ fn get_property_from_current(
   context: EvaluationContext,
 ) -> Result(Collection, EvaluationError) {
   let current = context.get_current(context)
-  get_property(current, property)
+  case current {
+    // A leading identifier that names the resource type is the identity of the
+    // context node (FHIRPath: `Patient.name` on a Patient resource == `name`).
+    value.Object(properties) ->
+      case dict.get(properties, "resourceType") {
+        Ok(value.String(rt)) if rt == property -> Ok([current])
+        _ -> get_property(current, property)
+      }
+    _ -> get_property(current, property)
+  }
 }
 
 /// Get property from an object's properties dictionary
@@ -86,15 +95,25 @@ fn get_object_property(
   property: String,
 ) -> Result(Collection, EvaluationError) {
   case dict.get(properties, property) {
-    Ok(prop_value) -> Ok([prop_value])
+    Ok(prop_value) -> Ok(spread(prop_value))
     Error(_) -> {
       // Try polymorphic property matching
       case find_polymorphic_property(properties, property) {
-        Ok(values) -> Ok(values)
+        Ok(values) -> Ok(list.flat_map(values, spread))
         Error(_) -> Ok([])
         // Property not found returns empty (FHIRPath semantics)
       }
     }
+  }
+}
+
+/// Spread a value into a flat collection. FHIR stores 0..* elements as JSON
+/// arrays, but a FHIRPath collection is always flat — navigating into an array
+/// field yields its items, not a nested array.
+fn spread(v: FhirValue) -> Collection {
+  case v {
+    value.Array(items) -> items
+    other -> [other]
   }
 }
 
