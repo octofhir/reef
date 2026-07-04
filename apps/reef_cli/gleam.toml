@@ -1,0 +1,13 @@
+name = "reef_cli"
+version = "0.1.0"
+description = "reef — a FHIR toolkit CLI for HL7 FHIR, built in Gleam"
+licences = ["Apache-2.0"]
+
+[dependencies]
+gleam_stdlib = ">= 0.34.0 and < 2.0.0"
+argv = ">= 1.0.0 and < 2.0.0"
+simplifile = ">= 2.0.0 and < 3.0.0"
+reef_fhirpath = { path = "../../packages/reef_fhirpath" }
+
+[dev-dependencies]
+gleeunit = ">= 1.0.0 and < 2.0.0"

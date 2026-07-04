@@ -1,0 +1,122 @@
+# reef — FHIR toolkit on Gleam
+
+**Repo:** `octofhir/reef` · **Binary:** `reef` · **Runtime:** Gleam 1.17 (BEAM + JS targets)
+
+Reconception of `fhirpath-gleam` (FHIRPath parser/evaluator) into a full **FHIR
+toolkit** — FHIRPath, validation, package management, codegen, FSH/CQL, SQL-on-FHIR
+— reaching **command parity with [reason-healthcare/rh](https://github.com/reason-healthcare/rh)**
+(Rust FHIR toolkit), built as a **local monorepo** (path deps, no hex publish).
+
+**Our edge over rh:** every rh command maps to a battle-tested `octofhir/` Rust sibling
+we port from directly (spec-correct + fast), and we ship features rh lacks
+(SQL-on-FHIR, UCUM). `reef_fhirpath` is lib #1.
+
+### rh parity map (command → reef package → Rust ref)
+
+| rh command | reef package | Rust ref (port source) |
+|---|---|---|
+| `fhirpath eval/repl` | `reef_fhirpath` **(#1)** | `fhirpath-rs` |
+| `download` / `package *` | `reef_canonical` | `canonical-manager` |
+| `validate resource` | `reef_schema` | `fhirschema` + `maki` |
+| `snapshot generate` | `reef_schema` | `fhirschema` |
+| `fsh compile` | `reef_fsh` | `sushi` + `maki` |
+| `cql compile` | `reef_cql` | `cql-rs` |
+| R4/R5 types, `codegen` | `reef_fhir` (generated) | `inkgen` — add Gleam backend to its `PackageIr` |
+| `vcl translate` | `reef_vcl` | — (only true gap, write new) |
+| — (beyond rh) | `reef_sof` | `sof` (SQL-on-FHIR) |
+| — (beyond rh) | terminology/units | `ucum-rs`, `term-squid` |
+
+Output formats to match rh: `--format human|json|ndjson`.
+
+---
+
+## Monorepo layout
+
+Gleam has no cargo-workspace. Monorepo = many independent packages wired by **path
+dependencies**; a root `justfile` builds/tests each. No `gleam publish`.
+
+```
+reef/                          # repo root (octofhir/reef)
+├── packages/                  # library packages
+│   ├── reef_fhirpath/         # tokenizer, parser, ast, evaluator, value, context
+│   │   ├── gleam.toml
+│   │   └── src/reef_fhirpath/{tokenizer,parser,ast,evaluator,value,context,error}.gleam
+│   ├── reef_fhir/             # FHIR JSON model, navigation, resource helpers
+│   ├── reef_canonical/        # port of canonical-manager (pkg mgmt, URL resolve)  [M2+]
+│   └── reef_schema/           # port of fhirschema (validation)                    [M3+]
+├── apps/
+│   └── reef_cli/              # the `reef` binary — FHIR toolkit CLI
+│       ├── gleam.toml         # reef_fhirpath = { path = "../../packages/reef_fhirpath" }
+│       └── src/reef_cli.gleam
+├── test-cases/                # shared FHIRPath fixtures (existing JSON)
+├── justfile                   # loops packages: build/test/format/check
+├── .github/workflows/ci.yml
+├── PLAN.md
+└── README.md
+```
+
+Package/module naming: Gleam requires lowercase snake. Modules namespaced by package
+root → `import reef_fhirpath/parser`. CLI: `import reef_fhirpath` from `reef_cli`.
+
+---
+
+## M1 — Monorepo skeleton (this milestone)
+
+No new features. Restructure + rename + CI. Existing parser/evaluator keeps working.
+
+### Phase 0 — rename
+1. Delete stale `libs/` stubs + already-git-deleted `*_PLAN.md`, `*_SUMMARY.md`.
+2. Rename GitHub repo `octofhir/fhirpath-gleam` → `octofhir/reef` (`gh repo rename`).
+3. Rename local dir `fhirpath-gleam` → `reef`; update git remote URL.
+
+### Phase 1 — split into packages
+4. Create `packages/reef_fhirpath/` — move core modules from `src/`:
+   `tokenizer token parser ast evaluator value context error navigation indexing fhirpath`.
+   New `gleam.toml` (name `reef_fhirpath`, deps `gleam_stdlib`, `gleam_json`).
+5. Create `packages/reef_fhir/` — move `fhir_json.gleam` + FHIR-model concerns here;
+   `reef_fhirpath` path-deps `reef_fhir` for resource navigation.
+6. Create `apps/reef_cli/` — move `cli.gleam` → `src/reef_cli.gleam`; path-dep
+   `reef_fhirpath`. Binary entry `main`.
+7. Rewrite all `import` paths for new module namespaces.
+8. Move `test/` + `test-cases/` to owning packages (parser/eval tests →
+   `reef_fhirpath/test`; keep shared fixtures at root `test-cases/`).
+
+### Phase 2 — tooling
+9. Root `justfile`: `build`, `test`, `check`, `format`, `ci` — each loops
+   `packages/* apps/*` running `gleam` per package.
+10. `.github/workflows/ci.yml`: matrix over packages, `gleam format --check`, `gleam test`.
+11. Rewrite `README.md`: reef = FHIR toolkit CLI on Gleam; quick-start; layout; roadmap.
+
+### Phase 3 — CLI surface (spec + wire existing eval only)
+12. Design command tree (stub unimplemented, doc in README):
+    - `reef fhirpath '<expr>' [FILE|-]` — eval FHIRPath over JSON (stdin/file). **wire now**
+    - `reef parse '<expr>' [--ast|--tokens]` — inspect. **wire now**
+    - `reef fmt <expr>` — canonical FHIRPath format. **later**
+    - `reef validate`, `reef schema`, `reef canonical`, `reef convert` — **M2+ stubs**
+13. `just build` green, `reef fhirpath` runs end-to-end vs `test-cases/`.
+
+**M1 done when:** repo is `octofhir/reef`, multi-package monorepo builds+tests green in
+CI, `reef fhirpath '<expr>' file.json` works from the CLI.
+
+---
+
+## Roadmap (post-M1)
+
+- **M2 — Model + canonical.** Add **Gleam backend to `inkgen`** (pure fn over its
+  `PackageIr`) → generate `reef_fhir` R4/R4B/R5 types; port `canonical-manager`
+  → `reef_canonical` (FHIR package install, canonical URL resolution). `reef canonical` cmds.
+- **M3 — Validation.** Port `fhirschema` → `reef_schema`; `reef validate resource.json --profile`.
+- **M4 — FHIRPath completeness.** Drive `reef_fhirpath` to full spec vs `fhirpath-rs`
+  conformance + `fhir-test-cases`. Terminology fns via `ucum-rs` port.
+- **M5 — Toolkit breadth.** `reef convert` (json↔xml), bundle ops, diff, `reef sof`
+  (SQL-on-FHIR view runner, ref `sof/`), interactive REPL.
+
+---
+
+## Open decisions
+
+- **Target:** BEAM-only vs BEAM+JS. JS target → npm-distributable CLI + browser fhirpath.
+  Recommend keep both green from M1 (cheap now, costly to retrofit).
+- **Model source:** hand-write `reef_fhir` vs generate via **inkgen Gleam backend**.
+  Recommend hand-write minimal navigation in M1; build inkgen Gleam backend in M2 for
+  full R4/R5 breadth (reuses inkgen's FHIR semantics, only Gleam emit is new).

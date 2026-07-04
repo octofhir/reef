@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        package:
+          - packages/reef_fhirpath
+          - apps/reef_cli
+    steps:
+      - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: "27"
+          gleam-version: "1.17.0"
+      - name: format check
+        working-directory: ${{ matrix.package }}
+        run: gleam format --check src test
+      - name: build
+        working-directory: ${{ matrix.package }}
+        run: gleam build
+      - name: test
+        working-directory: ${{ matrix.package }}
+        run: gleam test
