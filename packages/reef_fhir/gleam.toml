@@ -1,0 +1,10 @@
+name = "reef_fhir"
+version = "0.1.0"
+description = "Generated FHIR R4 model types for Gleam, part of the reef FHIR toolkit. Emitted by the inkgen Gleam backend."
+licences = ["Apache-2.0"]
+
+[dependencies]
+gleam_stdlib = ">= 0.34.0 and < 2.0.0"
+
+[dev-dependencies]
+gleeunit = ">= 1.0.0 and < 2.0.0"
