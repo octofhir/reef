@@ -8,9 +8,10 @@ command parity with [reason-healthcare/rh](https://github.com/reason-healthcare/
 but ported from the battle-tested `octofhir/*` Rust implementations and running on
 the BEAM (and, later, JS).
 
-> Status: **early**. FHIRPath core (`reef_fhirpath`) works — tokenizer, Pratt
-> parser, evaluator (150 tests). The rest of the toolkit is on the roadmap. See
-> [PLAN.md](PLAN.md).
+> Status: **early**. Working today: FHIRPath core (`reef_fhirpath` — tokenizer,
+> Pratt parser, evaluator, 150 tests), a FHIR package manager (`reef_canonical`
+> — install/resolve), and generated R4 model types (`reef_fhir`, 658 types).
+> The rest of the toolkit is on the roadmap. See [PLAN.md](PLAN.md).
 
 ## Layout
 
@@ -21,7 +22,9 @@ independent Gleam project wired together with **path dependencies**; the root
 ```
 reef/
 ├── packages/
-│   └── reef_fhirpath/   # tokenizer, parser, evaluator — the FHIRPath core (lib #1)
+│   ├── reef_fhirpath/   # tokenizer, parser, evaluator — the FHIRPath core (lib #1)
+│   ├── reef_canonical/  # FHIR package manager — install, index, resolve
+│   └── reef_fhir/       # generated FHIR R4 model types (inkgen Gleam backend)
 ├── apps/
 │   └── reef_cli/        # the `reef` binary
 ├── test-cases/          # shared FHIRPath fixtures
@@ -43,6 +46,11 @@ just test
 just run -- parse "Patient.name.given"        # show AST
 just run -- parse --tokens "1 + 2 * 3"        # show tokens
 just run -- fhirpath "name.given" patient.json # evaluate over a FHIR resource
+
+# FHIR packages (installs into ~/.fhir/packages)
+just run -- canonical install hl7.fhir.uv.tools 0.4.0
+just run -- canonical list
+just run -- resolve "http://hl7.org/fhir/tools/ImplementationGuide/hl7.fhir.uv.tools"
 ```
 
 ## Roadmap

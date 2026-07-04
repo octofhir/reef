@@ -102,9 +102,15 @@ CI, `reef fhirpath '<expr>' file.json` works from the CLI.
 
 ## Roadmap (post-M1)
 
-- **M2 — Model + canonical.** Add **Gleam backend to `inkgen`** (pure fn over its
-  `PackageIr`) → generate `reef_fhir` R4/R4B/R5 types; port `canonical-manager`
-  → `reef_canonical` (FHIR package install, canonical URL resolution). `reef canonical` cmds.
+- **M2 — Model + canonical.** _In progress._
+  - ☑ **Gleam backend for `inkgen`** (`crates/inkgen-gleam`, branch
+    `feat/gleam-backend`) — pure fn over `PackageIr`, emits Gleam records.
+  - ☑ `reef_fhir` **R4** types generated (658 types, `src/reef_fhir/r4.gleam`).
+  - ☑ `reef_canonical` MVP — install (tarball-direct), extract, index, resolve;
+    `reef canonical install|list|resolve` + `download`/`resolve` aliases.
+  - ☐ R4B/R5 generation; JSON encoders/decoders for `reef_fhir`.
+  - ☐ Deepen `reef_canonical`: npm + packages2 protocols, version-range resolve
+    (`install pkg latest`), SQLite index, lockfile, CAS storage.
 - **M3 — Validation.** Port `fhirschema` → `reef_schema`; `reef validate resource.json --profile`.
 - **M4 — FHIRPath completeness.** Drive `reef_fhirpath` to full spec vs `fhirpath-rs`
   conformance + `fhir-test-cases`. Terminology fns via `ucum-rs` port.
