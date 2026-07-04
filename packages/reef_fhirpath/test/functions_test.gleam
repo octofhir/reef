@@ -72,3 +72,59 @@ pub fn all_test() {
   |> should.be_ok
   |> should.equal([value.Boolean(True)])
 }
+
+// --- string functions ---
+
+pub fn string_fns_test() {
+  eval("name.given.first().length()")
+  |> should.be_ok
+  |> should.equal([value.Integer(2)])
+  eval("name.given.first().upper()")
+  |> should.be_ok
+  |> should.equal(strings(["AL"]))
+  eval("name.given.first().lower()")
+  |> should.be_ok
+  |> should.equal(strings(["al"]))
+}
+
+pub fn string_literal_fns_test() {
+  eval("'Alexander'.substring(0, 4)")
+  |> should.be_ok
+  |> should.equal(strings(["Alex"]))
+  eval("'Alexander'.substring(4)")
+  |> should.be_ok
+  |> should.equal(strings(["ander"]))
+  eval("'Alexander'.startsWith('Alex')")
+  |> should.be_ok
+  |> should.equal([value.Boolean(True)])
+  eval("'Alexander'.endsWith('der')")
+  |> should.be_ok
+  |> should.equal([value.Boolean(True)])
+  eval("'Alexander'.contains('xan')")
+  |> should.be_ok
+  |> should.equal([value.Boolean(True)])
+  eval("'Alexander'.indexOf('x')")
+  |> should.be_ok
+  |> should.equal([value.Integer(3)])
+  eval("'a-b-c'.replace('-', '_')")
+  |> should.be_ok
+  |> should.equal(strings(["a_b_c"]))
+  eval("'2020-01-01'.matches('^[0-9]{4}')")
+  |> should.be_ok
+  |> should.equal([value.Boolean(True)])
+}
+
+// --- math functions ---
+
+pub fn math_fns_test() {
+  eval("(-5).abs()") |> should.be_ok |> should.equal([value.Integer(5)])
+  eval("(2.7).ceiling()") |> should.be_ok |> should.equal([value.Integer(3)])
+  eval("(2.7).floor()") |> should.be_ok |> should.equal([value.Integer(2)])
+  eval("(3.14159).round(2)")
+  |> should.be_ok
+  |> should.equal([value.Decimal(3.14)])
+  eval("(9.0).sqrt()") |> should.be_ok |> should.equal([value.Decimal(3.0)])
+  eval("(2).power(10)")
+  |> should.be_ok
+  |> should.equal([value.Decimal(1024.0)])
+}

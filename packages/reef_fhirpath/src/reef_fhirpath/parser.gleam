@@ -49,10 +49,17 @@ fn parse_expression_with_precedence(
   min_precedence: Int,
 ) -> Result(#(Expression, Parser), ParseError) {
   // Parse left side (prefix/primary expression)
-  use #(left, parser1) <- result.try(parse_primary(parser))
+  use #(primary, parser1) <- result.try(parse_primary(parser))
+
+  // Allow postfix `.method()` / `[i]` chaining after any primary (literals,
+  // parenthesized expressions), not just identifiers.
+  use #(left, parser2) <- result.try(parse_postfix_continuation(
+    parser1,
+    primary,
+  ))
 
   // Parse binary operators with precedence climbing
-  parse_binary_operators(parser1, left, min_precedence)
+  parse_binary_operators(parser2, left, min_precedence)
 }
 
 fn parse_binary_operators(
@@ -222,13 +229,15 @@ fn parse_identifier_continuation(
         token.Dot -> {
           let parser1 = advance(parser)
           case peek_token(parser1) {
-            Ok(token.TokenWithPosition(token.Identifier(name), _)) -> {
-              let parser2 = advance(parser1)
-              let path_expr = ast.PathExpression(base, name)
-              parse_identifier_continuation(parser2, path_expr)
-            }
-            Ok(token.TokenWithPosition(t, pos)) ->
-              Error(UnexpectedToken("identifier", t, pos))
+            Ok(token.TokenWithPosition(tok2, pos)) ->
+              case member_name(tok2) {
+                Ok(name) -> {
+                  let parser2 = advance(parser1)
+                  let path_expr = ast.PathExpression(base, name)
+                  parse_identifier_continuation(parser2, path_expr)
+                }
+                Error(_) -> Error(UnexpectedToken("identifier", tok2, pos))
+              }
             Error(_) -> Error(UnexpectedEndOfInput("identifier"))
           }
         }
@@ -272,13 +281,15 @@ fn parse_postfix_continuation(
         token.Dot -> {
           let parser1 = advance(parser)
           case peek_token(parser1) {
-            Ok(token.TokenWithPosition(token.Identifier(name), _)) -> {
-              let parser2 = advance(parser1)
-              let path_expr = ast.PathExpression(base, name)
-              parse_postfix_continuation(parser2, path_expr)
-            }
-            Ok(token.TokenWithPosition(t, pos)) ->
-              Error(UnexpectedToken("identifier", t, pos))
+            Ok(token.TokenWithPosition(tok2, pos)) ->
+              case member_name(tok2) {
+                Ok(name) -> {
+                  let parser2 = advance(parser1)
+                  let path_expr = ast.PathExpression(base, name)
+                  parse_postfix_continuation(parser2, path_expr)
+                }
+                Error(_) -> Error(UnexpectedToken("identifier", tok2, pos))
+              }
             Error(_) -> Error(UnexpectedEndOfInput("identifier"))
           }
         }
@@ -392,6 +403,26 @@ fn token_equals(a: Token, b: Token) -> Bool {
     token.RightBracket, token.RightBracket -> True
     token.Comma, token.Comma -> True
     _, _ -> False
+  }
+}
+
+/// A member name after a `.` is normally an identifier, but several FHIRPath
+/// function names (`contains`, `not`, `is`, `as`, …) tokenize as keywords. After
+/// a dot these are member/method names, so accept them here.
+fn member_name(tok: Token) -> Result(String, Nil) {
+  case tok {
+    token.Identifier(name) -> Ok(name)
+    token.Contains -> Ok("contains")
+    token.In -> Ok("in")
+    token.Is -> Ok("is")
+    token.As -> Ok("as")
+    token.And -> Ok("and")
+    token.Or -> Ok("or")
+    token.Xor -> Ok("xor")
+    token.Div -> Ok("div")
+    token.Mod -> Ok("mod")
+    token.Not -> Ok("not")
+    _ -> Error(Nil)
   }
 }
 

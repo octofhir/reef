@@ -1,4 +1,6 @@
 import gleam/dict
+import gleam/float
+import gleam/int
 import gleam/list
 import gleam/option
 import gleam/result
@@ -389,6 +391,77 @@ fn call_function(
         Ok(kept) -> Ok([value.Boolean(list.length(kept) == list.length(focus))])
         Error(e) -> Error(e)
       }
+
+    // --- string functions ---
+    "length", [] ->
+      on_string(focus, fn(s) { [value.Integer(string.length(s))] })
+    "upper", [] ->
+      on_string(focus, fn(s) { [value.String(string.uppercase(s))] })
+    "lower", [] ->
+      on_string(focus, fn(s) { [value.String(string.lowercase(s))] })
+    "toChars", [] ->
+      on_string(focus, fn(s) { list.map(string.to_graphemes(s), value.String) })
+    "startsWith", [arg] -> string_pred(focus, arg, context, string.starts_with)
+    "endsWith", [arg] -> string_pred(focus, arg, context, string.ends_with)
+    "contains", [arg] -> string_pred(focus, arg, context, string.contains)
+    "matches", [arg] -> string_pred(focus, arg, context, regex_match)
+    "indexOf", [arg] ->
+      string_with_arg(focus, arg, context, fn(s, sub) {
+        [value.Integer(index_of(s, sub))]
+      })
+    "replace", [a1, a2] ->
+      string_with_two(focus, a1, a2, context, fn(s, pat, sub) {
+        [value.String(string.replace(s, pat, sub))]
+      })
+    "substring", [start] ->
+      string_with_int(focus, start, context, fn(s, from) {
+        substring(s, from, string.length(s) - from)
+      })
+    "substring", [start, len] ->
+      string_with_two_ints(focus, start, len, context, fn(s, from, count) {
+        substring(s, from, count)
+      })
+
+    // --- math functions ---
+    "abs", [] ->
+      on_number(focus, fn(i) { value.Integer(int.absolute_value(i)) }, fn(f) {
+        value.Decimal(float.absolute_value(f))
+      })
+    "ceiling", [] ->
+      on_number(focus, value.Integer, fn(f) {
+        value.Integer(float.truncate(float.ceiling(f)))
+      })
+    "floor", [] ->
+      on_number(focus, value.Integer, fn(f) {
+        value.Integer(float.truncate(float.floor(f)))
+      })
+    "round", [] -> math_round(focus, 0, context)
+    "round", [precision] ->
+      case eval_single_int(precision, context) {
+        Ok(option.Some(p)) -> math_round(focus, p, context)
+        Ok(option.None) -> Ok([])
+        Error(e) -> Error(e)
+      }
+    "sqrt", [] ->
+      on_float(focus, fn(f) {
+        case float.square_root(f) {
+          Ok(r) -> [value.Decimal(r)]
+          Error(_) -> []
+        }
+      })
+    "power", [exp] ->
+      case as_float(focus), eval_single_float(exp, context) {
+        Ok(option.Some(base)), Ok(option.Some(e)) ->
+          case float.power(base, e) {
+            Ok(r) -> Ok([value.Decimal(r)])
+            Error(_) -> Ok([])
+          }
+        Ok(option.None), _ -> Ok([])
+        _, Ok(option.None) -> Ok([])
+        Error(e), _ -> Error(e)
+        _, Error(e) -> Error(e)
+      }
+
     _, _ ->
       Error(error.runtime_error(
         "Function '" <> name <> "' is not supported",
@@ -483,6 +556,257 @@ fn distinct(items: Collection) -> Collection {
       False -> list.append(acc, [item])
     }
   })
+}
+
+// --- string function helpers ---
+
+/// Apply `f` to the focus as a single string; empty focus yields empty.
+fn on_string(
+  focus: Collection,
+  f: fn(String) -> Collection,
+) -> EvaluatorResult {
+  case focus {
+    [] -> Ok([])
+    [value.String(s)] -> Ok(f(s))
+    _ ->
+      Error(error.type_error(
+        "string function requires a single string",
+        "function call",
+      ))
+  }
+}
+
+/// String predicate `focus.fn(arg)` where both are strings, result Boolean.
+fn string_pred(
+  focus: Collection,
+  arg: ast.Expression,
+  context: EvaluationContext,
+  pred: fn(String, String) -> Bool,
+) -> EvaluatorResult {
+  string_with_arg(focus, arg, context, fn(s, a) { [value.Boolean(pred(s, a))] })
+}
+
+fn string_with_arg(
+  focus: Collection,
+  arg: ast.Expression,
+  context: EvaluationContext,
+  f: fn(String, String) -> Collection,
+) -> EvaluatorResult {
+  case focus {
+    [] -> Ok([])
+    [value.String(s)] ->
+      case eval_single_string(arg, context) {
+        Ok(option.Some(a)) -> Ok(f(s, a))
+        Ok(option.None) -> Ok([])
+        Error(e) -> Error(e)
+      }
+    _ ->
+      Error(error.type_error(
+        "string function requires a single string",
+        "function call",
+      ))
+  }
+}
+
+fn string_with_two(
+  focus: Collection,
+  a1: ast.Expression,
+  a2: ast.Expression,
+  context: EvaluationContext,
+  f: fn(String, String, String) -> Collection,
+) -> EvaluatorResult {
+  case focus {
+    [] -> Ok([])
+    [value.String(s)] ->
+      case eval_single_string(a1, context), eval_single_string(a2, context) {
+        Ok(option.Some(x)), Ok(option.Some(y)) -> Ok(f(s, x, y))
+        Ok(_), Ok(_) -> Ok([])
+        Error(e), _ -> Error(e)
+        _, Error(e) -> Error(e)
+      }
+    _ ->
+      Error(error.type_error(
+        "string function requires a single string",
+        "function call",
+      ))
+  }
+}
+
+fn string_with_int(
+  focus: Collection,
+  arg: ast.Expression,
+  context: EvaluationContext,
+  f: fn(String, Int) -> Collection,
+) -> EvaluatorResult {
+  case focus {
+    [] -> Ok([])
+    [value.String(s)] ->
+      case eval_single_int(arg, context) {
+        Ok(option.Some(n)) -> Ok(f(s, n))
+        Ok(option.None) -> Ok([])
+        Error(e) -> Error(e)
+      }
+    _ ->
+      Error(error.type_error(
+        "string function requires a single string",
+        "function call",
+      ))
+  }
+}
+
+fn string_with_two_ints(
+  focus: Collection,
+  a1: ast.Expression,
+  a2: ast.Expression,
+  context: EvaluationContext,
+  f: fn(String, Int, Int) -> Collection,
+) -> EvaluatorResult {
+  case focus {
+    [] -> Ok([])
+    [value.String(s)] ->
+      case eval_single_int(a1, context), eval_single_int(a2, context) {
+        Ok(option.Some(x)), Ok(option.Some(y)) -> Ok(f(s, x, y))
+        Ok(_), Ok(_) -> Ok([])
+        Error(e), _ -> Error(e)
+        _, Error(e) -> Error(e)
+      }
+    _ ->
+      Error(error.type_error(
+        "string function requires a single string",
+        "function call",
+      ))
+  }
+}
+
+/// FHIRPath substring(start, length): empty if start is out of range; clamps
+/// length to the end of the string.
+fn substring(s: String, start: Int, length: Int) -> Collection {
+  let size = string.length(s)
+  case start < 0 || start >= size || length <= 0 {
+    True -> []
+    False -> [value.String(string.slice(s, start, length))]
+  }
+}
+
+fn index_of(s: String, sub: String) -> Int {
+  case sub {
+    "" -> 0
+    _ ->
+      case string.split_once(s, sub) {
+        Ok(#(before, _)) -> string.length(before)
+        Error(_) -> -1
+      }
+  }
+}
+
+@external(erlang, "fhirpath_ffi", "regex_match")
+fn regex_match(subject: String, pattern: String) -> Bool
+
+// --- math function helpers ---
+
+fn on_number(
+  focus: Collection,
+  fi: fn(Int) -> FhirValue,
+  ff: fn(Float) -> FhirValue,
+) -> EvaluatorResult {
+  case focus {
+    [] -> Ok([])
+    [value.Integer(i)] -> Ok([fi(i)])
+    [value.Decimal(f)] -> Ok([ff(f)])
+    _ ->
+      Error(error.type_error(
+        "math function requires a single number",
+        "function call",
+      ))
+  }
+}
+
+fn on_float(focus: Collection, f: fn(Float) -> Collection) -> EvaluatorResult {
+  case as_float(focus) {
+    Ok(option.Some(x)) -> Ok(f(x))
+    Ok(option.None) -> Ok([])
+    Error(e) -> Error(e)
+  }
+}
+
+fn as_float(
+  focus: Collection,
+) -> Result(option.Option(Float), EvaluationError) {
+  case focus {
+    [] -> Ok(option.None)
+    [value.Integer(i)] -> Ok(option.Some(int.to_float(i)))
+    [value.Decimal(f)] -> Ok(option.Some(f))
+    _ ->
+      Error(error.type_error(
+        "math function requires a single number",
+        "function call",
+      ))
+  }
+}
+
+/// round(precision): round to `precision` decimal places, returning a Decimal.
+fn math_round(
+  focus: Collection,
+  precision: Int,
+  _context: EvaluationContext,
+) -> EvaluatorResult {
+  case as_float(focus) {
+    Ok(option.Some(x)) -> {
+      let factor = pow10(precision)
+      Ok([value.Decimal(int.to_float(float.round(x *. factor)) /. factor)])
+    }
+    Ok(option.None) -> Ok([])
+    Error(e) -> Error(e)
+  }
+}
+
+fn pow10(n: Int) -> Float {
+  case float.power(10.0, int.to_float(n)) {
+    Ok(v) -> v
+    Error(_) -> 1.0
+  }
+}
+
+// --- single-value argument evaluation ---
+
+fn eval_single_string(
+  arg: ast.Expression,
+  context: EvaluationContext,
+) -> Result(option.Option(String), EvaluationError) {
+  case evaluate(arg, context) {
+    Ok([]) -> Ok(option.None)
+    Ok([value.String(s)]) -> Ok(option.Some(s))
+    Ok(_) ->
+      Error(error.type_error("expected a single string", "function call"))
+    Error(e) -> Error(e)
+  }
+}
+
+fn eval_single_int(
+  arg: ast.Expression,
+  context: EvaluationContext,
+) -> Result(option.Option(Int), EvaluationError) {
+  case evaluate(arg, context) {
+    Ok([]) -> Ok(option.None)
+    Ok([value.Integer(n)]) -> Ok(option.Some(n))
+    Ok(_) ->
+      Error(error.type_error("expected a single integer", "function call"))
+    Error(e) -> Error(e)
+  }
+}
+
+fn eval_single_float(
+  arg: ast.Expression,
+  context: EvaluationContext,
+) -> Result(option.Option(Float), EvaluationError) {
+  case evaluate(arg, context) {
+    Ok([]) -> Ok(option.None)
+    Ok([value.Integer(n)]) -> Ok(option.Some(int.to_float(n)))
+    Ok([value.Decimal(f)]) -> Ok(option.Some(f))
+    Ok(_) ->
+      Error(error.type_error("expected a single number", "function call"))
+    Error(e) -> Error(e)
+  }
 }
 
 // Collection literal evaluation
