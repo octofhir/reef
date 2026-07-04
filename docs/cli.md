@@ -113,11 +113,23 @@ gleam run -- fhirpath "Patient.birthDate" /tmp/patient.json
 # -> 1990-01-01
 ```
 
+More examples:
+
+```bash
+gleam run -- fhirpath "2 + 3 * 4" --data '{}'                 # -> 14
+gleam run -- fhirpath "7 / 2" --data '{}'                     # -> 3.5
+gleam run -- fhirpath "true and false" --data '{}'            # -> false
+gleam run -- fhirpath "'Al' in name.given" --data '{"name":[{"given":["Al"]}]}'  # -> true
+```
+
 Notes:
 - A leading resource type is optional: `Patient.name` and `name` are equivalent
   when the input is a Patient.
-- Arithmetic/comparison operators (`1 + 1`, `a > b`) are **not implemented yet**
-  (roadmap M4). Path navigation, indexing and function calls work.
+- Operators work: arithmetic (`+ - * / div mod`), comparison (`< <= > >=`),
+  equality (`= !=`), boolean logic (`and or xor implies`), membership
+  (`in`, `contains`), and unary `-`/`not`.
+- Not yet supported: the `|` union operator and `is`/`as` type operators
+  (roadmap M4).
 
 ### `parse` — inspect a FHIRPath expression
 
@@ -192,7 +204,7 @@ A version suffix is accepted and matched by base URL: `…/Patient|4.0.1`.
 |---------|-----|
 | `command not found: gleam` | Install Gleam (step 1) and reopen your shell. |
 | `fhirpath` prints nothing | The collection was empty — the path matched no elements. Check the resource shape with `reef parse`. |
-| `evaluation error: … not yet implemented` | You used an operator (`+`, `>`, …) — not supported yet (roadmap M4). |
+| `Parse error … "\|"` | The `\|` union operator isn't supported yet (roadmap M4). |
 | `canonical install` fails with a network error | Check connectivity to `https://packages.fhir.org`; retry. |
 | `resolve` says `no packages installed` | Install a package first with `canonical install`. |
 | Expression with `()`/`[]` misbehaves under `just run` | Use the direct `gleam run --` form from `apps/reef_cli/`. |

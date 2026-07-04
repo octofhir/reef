@@ -114,7 +114,13 @@ CI, `reef fhirpath '<expr>' file.json` works from the CLI.
     resolve, SQLite index, lockfile, CAS storage.
 - **M3 — Validation.** Port `fhirschema` → `reef_schema`; `reef validate resource.json --profile`.
 - **M4 — FHIRPath completeness.** Drive `reef_fhirpath` to full spec vs `fhirpath-rs`
-  conformance + `fhir-test-cases`. Terminology fns via `ucum-rs` port.
+  conformance + `fhir-test-cases`, matching feature coverage and staying close on
+  perf (parser may be rewritten — Pratt not required). Terminology fns via
+  `ucum-rs` port.
+  - ☑ Binary/unary operators (arithmetic, comparison, equality, 3-valued logic,
+    membership, unary) — `operators.gleam`.
+  - ☐ `|` union operator (tokenizer + AST), `is`/`as` type operators.
+  - ☐ Conformance harness against `fhir-test-cases` + benchmark vs fhirpath-rs.
 - **M5 — Toolkit breadth.** `reef convert` (json↔xml), bundle ops, diff, `reef sof`
   (SQL-on-FHIR view runner, ref `sof/`), interactive REPL.
 
