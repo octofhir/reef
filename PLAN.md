@@ -127,12 +127,14 @@ CI, `reef fhirpath '<expr>' file.json` works from the CLI.
   - ☑ Core functions: `empty`, `exists([criteria])`, `count`, `first`, `last`,
     `tail`, `single`, `distinct`, `isDistinct`, `skip`, `take`, `not`,
     `where`, `select`, `all`.
+  - ☑ String fns: `length`, `upper`, `lower`, `toChars`, `startsWith`,
+    `endsWith`, `contains`, `matches`, `indexOf`, `replace`, `substring`.
+  - ☑ Math fns: `abs`, `ceiling`, `floor`, `round`, `sqrt`, `power`.
   - ☐ More functions toward fhirpath-rs parity: `repeat`, `aggregate`,
-    `ofType`, `children`/`descendants`, string fns (`substring`, `startsWith`,
-    `matches`, `replace`, `length`, `upper`/`lower`, `contains`, `indexOf`),
-    math fns (`abs`, `round`, `sqrt`, `power`), collection (`combine`,
-    `intersect`, `exclude`, `subsetOf`), `iif`, conversions (`toInteger`,
-    `toString`, …).
+    `ofType`, `children`/`descendants`, collection (`combine`, `intersect`,
+    `exclude`, `subsetOf`, `supersetOf`), `iif`, `trim`/`split`/`join`,
+    conversions (`toInteger`, `toDecimal`, `toString`, `convertsToX`), boolean
+    aggregates (`allTrue`/`anyTrue`).
   - ☐ `is`/`as` type operators.
   - ☐ Conformance harness against `fhir-test-cases` + benchmark vs fhirpath-rs.
 - **M5 — Toolkit breadth.** `reef convert` (json↔xml), bundle ops, diff, `reef sof`

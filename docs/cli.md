@@ -135,9 +135,12 @@ Notes:
 - Operators work: arithmetic (`+ - * / div mod`), comparison (`< <= > >=`),
   equality (`= !=`), boolean logic (`and or xor implies`), union (`|`),
   membership (`in`, `contains`), and unary `-`/`not`.
-- Functions work: `empty`, `exists([criteria])`, `count`, `first`, `last`,
-  `tail`, `single`, `distinct`, `isDistinct`, `skip`, `take`, `not`, and the
-  lambda functions `where`, `select`, `all`.
+- Collection functions: `empty`, `exists([criteria])`, `count`, `first`,
+  `last`, `tail`, `single`, `distinct`, `isDistinct`, `skip`, `take`, `not`,
+  and the lambda functions `where`, `select`, `all`.
+- String functions: `length`, `upper`, `lower`, `toChars`, `startsWith`,
+  `endsWith`, `contains`, `matches`, `indexOf`, `replace`, `substring`.
+- Math functions: `abs`, `ceiling`, `floor`, `round`, `sqrt`, `power`.
 - Not yet supported: `is`/`as` type operators and many library functions
   (string/math/collection) — roadmap M4.
 
