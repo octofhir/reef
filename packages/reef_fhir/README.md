@@ -20,7 +20,7 @@ Gleam backend of [`octofhir/inkgen`](https://github.com/octofhir/inkgen) from a
 resolved `PackageIr`. Do not edit them; regenerate instead.
 
 ```sh
-# from the inkgen checkout (branch feat/gleam-backend until merged)
+# from the inkgen checkout
 cargo run -p inkgen-cli -- generate gleam --output /tmp/reef-gen
 cp /tmp/reef-gen/fhir.gleam \
    <reef>/packages/reef_fhir/src/reef_fhir/r4.gleam

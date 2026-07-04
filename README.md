@@ -42,7 +42,7 @@ cd packages/reef_fhirpath && gleam test
 just build
 just test
 
-# run the CLI
+# run the CLI  (full guide: docs/cli.md)
 just run -- parse "Patient.name.given"        # show AST
 just run -- parse --tokens "1 + 2 * 3"        # show tokens
 just run -- fhirpath "name.given" patient.json # evaluate over a FHIR resource
