@@ -8,6 +8,7 @@ gleam_stdlib = ">= 0.34.0 and < 2.0.0"
 argv = ">= 1.0.0 and < 2.0.0"
 simplifile = ">= 2.0.0 and < 3.0.0"
 reef_fhirpath = { path = "../../packages/reef_fhirpath" }
+reef_canonical = { path = "../../packages/reef_canonical" }
 
 [dev-dependencies]
 gleeunit = ">= 1.0.0 and < 2.0.0"

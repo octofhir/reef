@@ -1,0 +1,99 @@
+//// reef_canonical — FHIR package manager.
+////
+//// Public API for installing FHIR packages from a registry and resolving
+//// canonical URLs against what is installed. A Gleam port of
+//// octofhir/canonical-manager; the MVP covers download → extract → index →
+//// resolve. SQLite indexing, content-addressable storage, lockfiles and
+//// multi-protocol registries are planned for later milestones.
+
+import gleam/int
+import gleam/list
+import gleam/result
+import reef_canonical/archive
+import reef_canonical/config.{type Config}
+import reef_canonical/index.{type IndexEntry}
+import reef_canonical/registry
+import reef_canonical/resolver.{type Resolved}
+import reef_canonical/store
+
+pub type InstallError {
+  DownloadFailed(registry.RegistryError)
+  ExtractFailed(archive.ArchiveError)
+  StoreFailed(store.StoreError)
+}
+
+pub type InstallReport {
+  InstallReport(name: String, version: String, resource_count: Int)
+}
+
+/// Default configuration (official registry, `~/.fhir/packages` cache).
+pub fn default_config() -> Config {
+  config.default()
+}
+
+/// Install a package version: download its tarball, extract it into the cache
+/// and build the canonical index.
+pub fn install(
+  cfg: Config,
+  name: String,
+  version: String,
+) -> Result(InstallReport, InstallError) {
+  use tgz <- result.try(
+    registry.download_tarball(cfg, name, version)
+    |> result.map_error(DownloadFailed),
+  )
+  use entries <- result.try(
+    archive.extract_tgz(tgz) |> result.map_error(ExtractFailed),
+  )
+  use indexed <- result.try(
+    store.install_entries(cfg, name, version, entries)
+    |> result.map_error(StoreFailed),
+  )
+  Ok(InstallReport(name, version, list.length(indexed)))
+}
+
+/// Resolve a canonical URL against installed packages.
+pub fn resolve(
+  cfg: Config,
+  canonical_url: String,
+) -> Result(Resolved, resolver.ResolveError) {
+  resolver.resolve(cfg, canonical_url)
+}
+
+/// List installed package directory names.
+pub fn list_installed(
+  cfg: Config,
+) -> Result(List(String), resolver.ResolveError) {
+  resolver.list_installed(cfg)
+}
+
+/// Human-readable rendering of an install error.
+pub fn install_error_to_string(err: InstallError) -> String {
+  case err {
+    DownloadFailed(e) -> registry.error_to_string(e)
+    ExtractFailed(e) -> "extract failed: " <> archive_error_to_string(e)
+    StoreFailed(store.WriteError(path, reason)) ->
+      "write failed at " <> path <> ": " <> reason
+  }
+}
+
+fn archive_error_to_string(err: archive.ArchiveError) -> String {
+  case err {
+    archive.GunzipError(m) -> m
+    archive.UntarError(m) -> m
+  }
+}
+
+/// Convenience: describe an install report on one line.
+pub fn report_to_string(report: InstallReport) -> String {
+  report.name
+  <> "@"
+  <> report.version
+  <> " — "
+  <> int.to_string(report.resource_count)
+  <> " canonical resources indexed"
+}
+
+/// Re-export for callers that want to inspect index entries.
+pub type Entry =
+  IndexEntry

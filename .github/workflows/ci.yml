@@ -13,6 +13,7 @@ jobs:
       matrix:
         package:
           - packages/reef_fhirpath
+          - packages/reef_canonical
           - apps/reef_cli
     steps:
       - uses: actions/checkout@v4

@@ -1,0 +1,14 @@
+name = "reef_canonical"
+version = "0.1.0"
+description = "FHIR package manager — download, cache and resolve canonical URLs. Gleam port of octofhir/canonical-manager, part of the reef FHIR toolkit."
+licences = ["Apache-2.0"]
+
+[dependencies]
+gleam_stdlib = ">= 0.34.0 and < 2.0.0"
+gleam_json = ">= 3.0.0 and < 4.0.0"
+gleam_httpc = ">= 5.0.0 and < 6.0.0"
+gleam_http = ">= 4.0.0 and < 5.0.0"
+simplifile = ">= 2.0.0 and < 3.0.0"
+
+[dev-dependencies]
+gleeunit = ">= 1.0.0 and < 2.0.0"

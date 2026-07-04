@@ -1,15 +1,17 @@
 //// reef — FHIR toolkit CLI.
 ////
-//// M1 wires the two commands backed by the working FHIRPath core:
-////   reef parse <expr> [--ast|--tokens]      inspect a FHIRPath expression
-////   reef fhirpath <expr> <file> | --data J  evaluate over a FHIR resource
-//// Remaining toolkit commands (validate, package, fsh, cql, ...) are on the
-//// roadmap in PLAN.md and print a not-yet-implemented notice.
+//// Commands backed by the working core libraries:
+////   parse / fhirpath          FHIRPath inspection + evaluation (reef_fhirpath)
+////   canonical / download      FHIR package install + resolve (reef_canonical)
+//// Remaining toolkit commands (validate, fsh, cql, sof) are on the roadmap in
+//// PLAN.md and print a not-yet-implemented notice.
 
 import argv
 import gleam/io
 import gleam/list
 import gleam/string
+import reef_canonical
+import reef_canonical/resolver
 import reef_fhirpath
 import reef_fhirpath/json
 import reef_fhirpath/value.{type FhirValue}
@@ -24,11 +26,15 @@ pub fn main() {
     ["fhirpath", expr, "--data", data] -> eval(expr, data)
     ["fhirpath", expr, file] -> eval_file(expr, file)
 
-    ["validate", ..]
-    | ["package", ..]
-    | ["fsh", ..]
-    | ["cql", ..]
-    | ["sof", ..] -> not_yet(argv.load().arguments)
+    // FHIR package management (reef_canonical)
+    ["canonical", "install", name, version] -> cmd_install(name, version)
+    ["download", name, version] -> cmd_install(name, version)
+    ["canonical", "list"] -> cmd_list()
+    ["canonical", "resolve", url] -> cmd_resolve(url)
+    ["resolve", url] -> cmd_resolve(url)
+
+    ["validate", ..] | ["fsh", ..] | ["cql", ..] | ["sof", ..] ->
+      not_yet(argv.load().arguments)
 
     [] | ["help"] | ["--help"] | ["-h"] -> print_help()
     other -> {
@@ -91,6 +97,38 @@ fn format_value(v: FhirValue) -> String {
   }
 }
 
+// --- FHIR package commands ---
+
+fn cmd_install(name: String, version: String) {
+  let cfg = reef_canonical.default_config()
+  io.println("Installing " <> name <> "@" <> version <> " …")
+  case reef_canonical.install(cfg, name, version) {
+    Ok(report) ->
+      io.println("Installed " <> reef_canonical.report_to_string(report))
+    Error(e) -> fail(reef_canonical.install_error_to_string(e))
+  }
+}
+
+fn cmd_list() {
+  let cfg = reef_canonical.default_config()
+  case reef_canonical.list_installed(cfg) {
+    Ok([]) -> io.println("No packages installed.")
+    Ok(packages) -> {
+      io.println("Installed packages:")
+      list.each(packages, fn(p) { io.println("  " <> p) })
+    }
+    Error(e) -> fail(resolver.error_to_string(e))
+  }
+}
+
+fn cmd_resolve(url: String) {
+  let cfg = reef_canonical.default_config()
+  case reef_canonical.resolve(cfg, url) {
+    Ok(resolved) -> io.println(resolved.content)
+    Error(e) -> fail(resolver.error_to_string(e))
+  }
+}
+
 fn not_yet(args: List(String)) {
   io.println(
     "reef " <> string.join(args, " ") <> ": not implemented yet — see PLAN.md",
@@ -113,9 +151,15 @@ COMMANDS:
   parse --tokens <expr>     Show the token stream of a FHIRPath expression
   fhirpath <expr> <file>    Evaluate a FHIRPath expression over a FHIR JSON file
   fhirpath <expr> --data J  Evaluate over an inline JSON string
+
+  canonical install <n> <v> Download a FHIR package into ~/.fhir/packages
+  download <name> <version> Alias for `canonical install`
+  canonical list            List installed FHIR packages
+  canonical resolve <url>   Resolve a canonical URL to its resource
+  resolve <url>             Alias for `canonical resolve`
   help                      Show this help
 
 ROADMAP (not implemented yet — see PLAN.md):
-  validate, package, fsh, cql, sof",
+  validate, fsh, cql, sof",
   )
 }
