@@ -462,6 +462,55 @@ fn call_function(
         _, Error(e) -> Error(e)
       }
 
+    // --- conversion functions ---
+    "toInteger", [] -> convert_one(focus, to_integer)
+    "toDecimal", [] -> convert_one(focus, to_decimal)
+    "toString", [] -> convert_one(focus, to_string_value)
+    "toBoolean", [] -> convert_one(focus, to_boolean)
+    "convertsToInteger", [] -> converts_to(focus, to_integer)
+    "convertsToDecimal", [] -> converts_to(focus, to_decimal)
+    "convertsToString", [] -> converts_to(focus, to_string_value)
+    "convertsToBoolean", [] -> converts_to(focus, to_boolean)
+
+    // --- collection functions ---
+    "combine", [other] ->
+      case evaluate(other, context) {
+        Ok(rhs) -> Ok(list.append(focus, rhs))
+        Error(e) -> Error(e)
+      }
+    "intersect", [other] ->
+      case evaluate(other, context) {
+        Ok(rhs) ->
+          Ok(distinct(list.filter(focus, fn(x) { list.contains(rhs, x) })))
+        Error(e) -> Error(e)
+      }
+    "exclude", [other] ->
+      case evaluate(other, context) {
+        Ok(rhs) -> Ok(list.filter(focus, fn(x) { !list.contains(rhs, x) }))
+        Error(e) -> Error(e)
+      }
+    "subsetOf", [other] ->
+      case evaluate(other, context) {
+        Ok(rhs) ->
+          Ok([value.Boolean(list.all(focus, fn(x) { list.contains(rhs, x) }))])
+        Error(e) -> Error(e)
+      }
+    "supersetOf", [other] ->
+      case evaluate(other, context) {
+        Ok(rhs) ->
+          Ok([value.Boolean(list.all(rhs, fn(x) { list.contains(focus, x) }))])
+        Error(e) -> Error(e)
+      }
+    "allTrue", [] -> Ok([value.Boolean(list.all(focus, is_true))])
+    "anyTrue", [] -> Ok([value.Boolean(list.any(focus, is_true))])
+    "allFalse", [] -> Ok([value.Boolean(list.all(focus, is_false))])
+    "anyFalse", [] -> Ok([value.Boolean(list.any(focus, is_false))])
+
+    // --- iif(condition, then [, else]) ---
+    "iif", [cond, then_expr] -> iif(cond, then_expr, option.None, context)
+    "iif", [cond, then_expr, else_expr] ->
+      iif(cond, then_expr, option.Some(else_expr), context)
+
     _, _ ->
       Error(error.runtime_error(
         "Function '" <> name <> "' is not supported",
@@ -556,6 +605,147 @@ fn distinct(items: Collection) -> Collection {
       False -> list.append(acc, [item])
     }
   })
+}
+
+// --- conversion helpers ---
+
+/// Apply a converter to the single focus item; empty focus (or a value that
+/// does not convert) yields empty.
+fn convert_one(
+  focus: Collection,
+  convert: fn(FhirValue) -> Result(FhirValue, Nil),
+) -> EvaluatorResult {
+  case focus {
+    [] -> Ok([])
+    [v] ->
+      case convert(v) {
+        Ok(out) -> Ok([out])
+        Error(_) -> Ok([])
+      }
+    _ ->
+      Error(error.type_error(
+        "conversion requires a single value",
+        "function call",
+      ))
+  }
+}
+
+/// `convertsToX()`: Boolean whether the single focus item would convert.
+fn converts_to(
+  focus: Collection,
+  convert: fn(FhirValue) -> Result(FhirValue, Nil),
+) -> EvaluatorResult {
+  case focus {
+    [] -> Ok([])
+    [v] -> Ok([value.Boolean(convert(v) |> result.is_ok)])
+    _ ->
+      Error(error.type_error(
+        "conversion requires a single value",
+        "function call",
+      ))
+  }
+}
+
+fn to_integer(v: FhirValue) -> Result(FhirValue, Nil) {
+  case v {
+    value.Integer(_) -> Ok(v)
+    value.Boolean(b) ->
+      Ok(
+        value.Integer(case b {
+          True -> 1
+          False -> 0
+        }),
+      )
+    value.String(s) ->
+      case int.parse(s) {
+        Ok(n) -> Ok(value.Integer(n))
+        Error(_) -> Error(Nil)
+      }
+    _ -> Error(Nil)
+  }
+}
+
+fn to_decimal(v: FhirValue) -> Result(FhirValue, Nil) {
+  case v {
+    value.Decimal(_) -> Ok(v)
+    value.Integer(i) -> Ok(value.Decimal(int.to_float(i)))
+    value.Boolean(b) ->
+      Ok(
+        value.Decimal(case b {
+          True -> 1.0
+          False -> 0.0
+        }),
+      )
+    value.String(s) ->
+      case float.parse(s) {
+        Ok(f) -> Ok(value.Decimal(f))
+        Error(_) ->
+          case int.parse(s) {
+            Ok(n) -> Ok(value.Decimal(int.to_float(n)))
+            Error(_) -> Error(Nil)
+          }
+      }
+    _ -> Error(Nil)
+  }
+}
+
+fn to_string_value(v: FhirValue) -> Result(FhirValue, Nil) {
+  case v {
+    value.String(_) -> Ok(v)
+    value.Integer(i) -> Ok(value.String(int.to_string(i)))
+    value.Decimal(f) -> Ok(value.String(float.to_string(f)))
+    value.Boolean(b) ->
+      Ok(
+        value.String(case b {
+          True -> "true"
+          False -> "false"
+        }),
+      )
+    value.Date(s) | value.DateTime(s) | value.Time(s) -> Ok(value.String(s))
+    _ -> Error(Nil)
+  }
+}
+
+fn to_boolean(v: FhirValue) -> Result(FhirValue, Nil) {
+  case v {
+    value.Boolean(_) -> Ok(v)
+    value.Integer(1) -> Ok(value.Boolean(True))
+    value.Integer(0) -> Ok(value.Boolean(False))
+    value.String(s) ->
+      case string.lowercase(s) {
+        "true" | "t" | "yes" | "y" | "1" -> Ok(value.Boolean(True))
+        "false" | "f" | "no" | "n" | "0" -> Ok(value.Boolean(False))
+        _ -> Error(Nil)
+      }
+    _ -> Error(Nil)
+  }
+}
+
+fn is_true(v: FhirValue) -> Bool {
+  v == value.Boolean(True)
+}
+
+fn is_false(v: FhirValue) -> Bool {
+  v == value.Boolean(False)
+}
+
+/// iif(condition, then [, else]): if condition is a single true, evaluate the
+/// then-branch; otherwise the else-branch (or empty).
+fn iif(
+  cond: ast.Expression,
+  then_expr: ast.Expression,
+  else_expr: option.Option(ast.Expression),
+  context: EvaluationContext,
+) -> EvaluatorResult {
+  case evaluate(cond, context) {
+    Ok([value.Boolean(True)]) -> evaluate(then_expr, context)
+    Ok(_) ->
+      case else_expr {
+        option.Some(e) -> evaluate(e, context)
+        option.None -> Ok([])
+      }
+    Error(e) -> Error(e)
+  }
 }
 
 // --- string function helpers ---
@@ -821,28 +1011,76 @@ fn evaluate_collection_literal(
 }
 
 // Type operations (placeholder)
+// `x is Type`: Boolean whether the single item is of the named type; empty
+// operand yields empty.
 fn evaluate_type_check(
   _op: String,
-  _expr: ast.Expression,
-  _type_name: String,
-  _context: EvaluationContext,
+  expr: ast.Expression,
+  type_name: String,
+  context: EvaluationContext,
 ) -> EvaluatorResult {
-  Error(error.runtime_error(
-    "Type checking not yet implemented",
-    "type operation",
-  ))
+  case evaluate(expr, context) {
+    Ok([]) -> Ok([])
+    Ok([v]) -> Ok([value.Boolean(type_matches(type_name, v))])
+    Ok(_) ->
+      Error(error.type_error("'is' requires a single item", "type operation"))
+    Error(e) -> Error(e)
+  }
 }
 
+// `x as Type`: the item if it is of the named type, otherwise empty.
 fn evaluate_type_cast(
   _op: String,
-  _expr: ast.Expression,
-  _type_name: String,
-  _context: EvaluationContext,
+  expr: ast.Expression,
+  type_name: String,
+  context: EvaluationContext,
 ) -> EvaluatorResult {
-  Error(error.runtime_error(
-    "Type casting not yet implemented",
-    "type operation",
-  ))
+  case evaluate(expr, context) {
+    Ok([]) -> Ok([])
+    Ok([v]) ->
+      case type_matches(type_name, v) {
+        True -> Ok([v])
+        False -> Ok([])
+      }
+    Ok(_) ->
+      Error(error.type_error("'as' requires a single item", "type operation"))
+    Error(e) -> Error(e)
+  }
+}
+
+/// Match a FHIRPath type specifier against a value's type, ignoring any
+/// `System.`/`FHIR.` namespace and case (so `Integer`, `integer` and
+/// `System.Integer` all match an Integer).
+fn type_matches(type_name: String, v: FhirValue) -> Bool {
+  let wanted =
+    type_name
+    |> strip_namespace
+    |> string.lowercase
+  value_type_name(v) == wanted
+}
+
+fn strip_namespace(type_name: String) -> String {
+  case string.split_once(type_name, ".") {
+    Ok(#(_ns, name)) -> name
+    Error(_) -> type_name
+  }
+}
+
+fn value_type_name(v: FhirValue) -> String {
+  case v {
+    value.Boolean(_) -> "boolean"
+    value.String(_) -> "string"
+    value.Integer(_) -> "integer"
+    value.Decimal(_) -> "decimal"
+    value.Date(_) -> "date"
+    value.DateTime(_) -> "datetime"
+    value.Time(_) -> "time"
+    value.Quantity(_, _) -> "quantity"
+    value.Object(_) -> "object"
+    value.Array(_) -> "array"
+    value.Null -> "null"
+    value.Empty -> "empty"
+  }
 }
 
 // Tracing functions

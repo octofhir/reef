@@ -300,22 +300,25 @@ pub fn evaluate_unknown_function_test() {
   |> should.be_error
 }
 
-// Type operation tests (currently should return not implemented errors)
+// Type operations
 
-pub fn evaluate_is_not_implemented_test() {
+pub fn evaluate_is_test() {
   let ctx = context.new_context(value.Boolean(True))
   let expr = ast.Is(ast.StringLiteral("test"), "String")
 
   evaluator.evaluate(expr, ctx)
-  |> should.be_error
+  |> should.be_ok
+  |> should.equal([value.Boolean(True)])
 }
 
-pub fn evaluate_as_not_implemented_test() {
+pub fn evaluate_as_test() {
   let ctx = context.new_context(value.Boolean(True))
+  // "42" is a String, so `as Integer` yields empty.
   let expr = ast.As(ast.StringLiteral("42"), "Integer")
 
   evaluator.evaluate(expr, ctx)
-  |> should.be_error
+  |> should.be_ok
+  |> should.equal([])
 }
 
 // Integration tests with evaluate_with_data

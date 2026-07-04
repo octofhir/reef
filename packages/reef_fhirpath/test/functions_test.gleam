@@ -128,3 +128,71 @@ pub fn math_fns_test() {
   |> should.be_ok
   |> should.equal([value.Decimal(1024.0)])
 }
+
+// --- conversion functions ---
+
+pub fn conversion_fns_test() {
+  eval("'42'.toInteger()") |> should.be_ok |> should.equal([value.Integer(42)])
+  eval("'3.14'.toDecimal()")
+  |> should.be_ok
+  |> should.equal([value.Decimal(3.14)])
+  eval("(5).toString()") |> should.be_ok |> should.equal(strings(["5"]))
+  eval("'true'.toBoolean()")
+  |> should.be_ok
+  |> should.equal([value.Boolean(True)])
+  eval("'abc'.convertsToInteger()")
+  |> should.be_ok
+  |> should.equal([value.Boolean(False)])
+  eval("'42'.convertsToInteger()")
+  |> should.be_ok
+  |> should.equal([value.Boolean(True)])
+  // conversion result feeds operators
+  eval("'5'.toInteger() + 1")
+  |> should.be_ok
+  |> should.equal([value.Integer(6)])
+}
+
+// --- collection functions ---
+
+pub fn collection_fns_test() {
+  // combine keeps duplicates; intersect/exclude dedupe/filter
+  eval("(1 | 2).combine(2 | 3).count()")
+  |> should.be_ok
+  |> should.equal([value.Integer(4)])
+  eval("(1 | 2 | 3).intersect(2 | 3)")
+  |> should.be_ok
+  |> should.equal([value.Integer(2), value.Integer(3)])
+  eval("(1 | 2 | 3).exclude(2)")
+  |> should.be_ok
+  |> should.equal([value.Integer(1), value.Integer(3)])
+  eval("(1 | 2).subsetOf(1 | 2 | 3)")
+  |> should.be_ok
+  |> should.equal([value.Boolean(True)])
+  eval("(1 | 2 | 3).supersetOf(1 | 2)")
+  |> should.be_ok
+  |> should.equal([value.Boolean(True)])
+  eval("(true | true).allTrue()")
+  |> should.be_ok
+  |> should.equal([value.Boolean(True)])
+}
+
+// --- iif + type operators ---
+
+pub fn iif_test() {
+  eval("iif(1 = 1, 'yes', 'no')")
+  |> should.be_ok
+  |> should.equal(strings(["yes"]))
+  eval("iif(1 = 2, 'yes', 'no')")
+  |> should.be_ok
+  |> should.equal(strings(["no"]))
+}
+
+pub fn type_operator_test() {
+  eval("(5) is Integer") |> should.be_ok |> should.equal([value.Boolean(True)])
+  eval("(5) is String") |> should.be_ok |> should.equal([value.Boolean(False)])
+  eval("(5) as Integer") |> should.be_ok |> should.equal([value.Integer(5)])
+  eval("(5) as String") |> should.be_ok |> should.equal([])
+  eval("name.given.first() is String")
+  |> should.be_ok
+  |> should.equal([value.Boolean(True)])
+}
