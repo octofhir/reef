@@ -184,7 +184,9 @@ fn parse_primary(parser: Parser) -> Result(#(Expression, Parser), ParseError) {
             0,
           ))
           use parser3 <- result.try(expect_token(parser2, token.RightParen))
-          Ok(#(ast.Parenthesized(expr), parser3))
+          // Allow postfix `.method()` / `[i]` chaining after a parenthesized
+          // expression, e.g. `(1 | 2).distinct()`.
+          parse_postfix_continuation(parser3, ast.Parenthesized(expr))
         }
 
         // Collection literals
@@ -212,14 +214,7 @@ fn parse_identifier_continuation(
           use #(args, parser2) <- result.try(parse_argument_list(parser1))
           use parser3 <- result.try(expect_token(parser2, token.RightParen))
 
-          // Extract function name from any expression type
-          let func_name = case base {
-            ast.Identifier(name) -> name
-            ast.PathExpression(_, name) -> name
-            _ -> "unknown"
-          }
-
-          let func_expr = ast.FunctionCall(func_name, args)
+          let func_expr = make_call(base, args)
           parse_postfix_continuation(parser3, func_expr)
         }
 
@@ -269,14 +264,7 @@ fn parse_postfix_continuation(
           use #(args, parser2) <- result.try(parse_argument_list(parser1))
           use parser3 <- result.try(expect_token(parser2, token.RightParen))
 
-          // Extract function name from the base expression
-          let func_name = case base {
-            ast.Identifier(name) -> name
-            ast.PathExpression(_, name) -> name
-            _ -> "unknown"
-          }
-
-          let func_expr = ast.FunctionCall(func_name, args)
+          let func_expr = make_call(base, args)
           parse_postfix_continuation(parser3, func_expr)
         }
 
@@ -404,6 +392,17 @@ fn token_equals(a: Token, b: Token) -> Bool {
     token.RightBracket, token.RightBracket -> True
     token.Comma, token.Comma -> True
     _, _ -> False
+  }
+}
+
+/// Build a call node from the expression preceding `(`. A path (`focus.name`)
+/// becomes a MethodCall retaining its focus; a bare identifier becomes a
+/// FunctionCall (operating on the current context).
+fn make_call(base: Expression, args: List(Expression)) -> Expression {
+  case base {
+    ast.Identifier(name) -> ast.FunctionCall(name, args)
+    ast.PathExpression(focus, name) -> ast.MethodCall(focus, name, args)
+    _ -> ast.FunctionCall("unknown", args)
   }
 }
 

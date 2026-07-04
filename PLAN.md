@@ -119,7 +119,20 @@ CI, `reef fhirpath '<expr>' file.json` works from the CLI.
   `ucum-rs` port.
   - ☑ Binary/unary operators (arithmetic, comparison, equality, 3-valued logic,
     membership, unary) — `operators.gleam`.
-  - ☐ `|` union operator (tokenizer + AST), `is`/`as` type operators.
+  - ☑ `|` union operator (tokenizer + AST + evaluator).
+  - ☐ **Functions refactor (blocker for coverage).** Audit found: all standard
+    functions are placeholders, AND `name.exists()` parses to
+    `FunctionCall("exists", [])` — the parser (parser.gleam ~273) drops the
+    focus expression `name`. The context function registry also passes
+    pre-evaluated values, so lambda functions (`where`/`select`) can't work
+    without an evaluator↔context cycle. Fix: carry focus on method calls
+    (new `MethodCall(focus, name, args)` AST node) and implement functions in
+    the evaluator (access to `evaluate` for lazy per-item args), not the
+    value-only registry. Then implement: focus fns (`empty`, `exists`, `count`,
+    `first`, `last`, `tail`, `skip`, `take`, `single`, `distinct`, `isDistinct`),
+    lambda fns (`where`, `select`, `all`, `repeat`, `aggregate`), and
+    string/math/type fns toward fhirpath-rs parity.
+  - ☐ `is`/`as` type operators.
   - ☐ Conformance harness against `fhir-test-cases` + benchmark vs fhirpath-rs.
 - **M5 — Toolkit breadth.** `reef convert` (json↔xml), bundle ops, diff, `reef sof`
   (SQL-on-FHIR view runner, ref `sof/`), interactive REPL.

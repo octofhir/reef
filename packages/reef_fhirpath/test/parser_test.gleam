@@ -178,8 +178,9 @@ pub fn parse_method_call_test() {
   let result = parser.parse_expression("name.where(use = 'official')")
   result
   |> should.be_ok()
+  // A method call retains its focus expression.
   |> should.equal(
-    ast.FunctionCall("where", [
+    ast.MethodCall(ast.Identifier("name"), "where", [
       ast.Equal(ast.Identifier("use"), ast.StringLiteral("official")),
     ]),
   )

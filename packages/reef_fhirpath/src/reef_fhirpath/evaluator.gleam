@@ -92,9 +92,16 @@ fn do_evaluate(
     ast.UnaryPlus(expression) -> evaluate_unary_op("plus", expression, context)
     ast.Not(expression) -> evaluate_unary_op("not", expression, context)
 
-    // Function calls
+    // Function calls: a bare call operates on the current focus; a method call
+    // operates on its evaluated focus collection.
     ast.FunctionCall(name, arguments) ->
-      evaluate_function_call(name, arguments, context)
+      call_function(name, [context.get_current(context)], arguments, context)
+    ast.MethodCall(focus, name, arguments) ->
+      case evaluate(focus, context) {
+        Ok(focus_collection) ->
+          call_function(name, focus_collection, arguments, context)
+        Error(e) -> Error(e)
+      }
 
     // Collections
     ast.EmptyCollection -> Ok([])
@@ -317,38 +324,165 @@ fn evaluate_unary_op(
   operators.apply_unary(op, operand)
 }
 
-// Function call evaluation
-fn evaluate_function_call(
+// Function call evaluation. `focus` is the input collection the function
+// operates on; `args` are unevaluated so lambda functions can evaluate them
+// once per focus item (with $this bound to the item).
+fn call_function(
   name: String,
+  focus: Collection,
   args: List(ast.Expression),
   context: EvaluationContext,
 ) -> EvaluatorResult {
-  case context.resolve_function(context, name) {
-    Ok(func) -> {
-      // Evaluate all arguments
-      case list.try_map(args, fn(arg) { evaluate(arg, context) }) {
-        Ok(arg_collections) -> {
-          // Flatten argument collections to single values for function call
-          let flattened_args =
-            list.map(arg_collections, fn(collection) {
-              case collection {
-                [single] -> single
-                [] -> value.Empty
-                multiple -> value.Array(multiple)
-              }
-            })
-
-          let traced_context = context.push_call(context, name)
-          case func(flattened_args, traced_context) {
-            Ok(result) -> Ok(result)
-            Error(e) -> Error(e)
-          }
-        }
+  // FHIRPath treats a `.value` navigation that hit nothing as an empty focus;
+  // strip the sentinel Empty so `{}.exists()` etc. behave.
+  let focus = list.filter(focus, fn(v) { v != value.Empty })
+  case name, args {
+    "empty", [] -> Ok([value.Boolean(focus == [])])
+    "exists", [] -> Ok([value.Boolean(focus != [])])
+    "exists", [criteria] ->
+      case filter_focus(focus, criteria, context) {
+        Ok(kept) -> Ok([value.Boolean(kept != [])])
         Error(e) -> Error(e)
       }
+    "count", [] -> Ok([value.Integer(list.length(focus))])
+    "first", [] ->
+      Ok(case focus {
+        [x, ..] -> [x]
+        [] -> []
+      })
+    "last", [] ->
+      Ok(case list.last(focus) {
+        Ok(x) -> [x]
+        Error(_) -> []
+      })
+    "tail", [] ->
+      Ok(case focus {
+        [_, ..rest] -> rest
+        [] -> []
+      })
+    "single", [] ->
+      case focus {
+        [] -> Ok([])
+        [x] -> Ok([x])
+        _ ->
+          Error(error.runtime_error(
+            "single() expected at most one item",
+            "function call",
+          ))
+      }
+    "distinct", [] -> Ok(distinct(focus))
+    "isDistinct", [] ->
+      Ok([value.Boolean(list.length(distinct(focus)) == list.length(focus))])
+    "skip", [n] -> with_int_arg(n, context, fn(k) { Ok(list.drop(focus, k)) })
+    "take", [n] -> with_int_arg(n, context, fn(k) { Ok(list.take(focus, k)) })
+    "not", [] ->
+      case focus {
+        [] -> Ok([])
+        [value.Boolean(b)] -> Ok([value.Boolean(!b)])
+        _ ->
+          Error(error.type_error("not() requires a Boolean", "function call"))
+      }
+    "where", [criteria] -> filter_focus(focus, criteria, context)
+    "select", [projection] -> select_focus(focus, projection, context)
+    "all", [criteria] ->
+      case filter_focus(focus, criteria, context) {
+        Ok(kept) -> Ok([value.Boolean(list.length(kept) == list.length(focus))])
+        Error(e) -> Error(e)
+      }
+    _, _ ->
+      Error(error.runtime_error(
+        "Function '" <> name <> "' is not supported",
+        "function call",
+      ))
+  }
+}
+
+/// Evaluate `criteria` against each focus item (with $this bound) and keep the
+/// items for which it yields a single `true`.
+fn filter_focus(
+  focus: Collection,
+  criteria: ast.Expression,
+  context: EvaluationContext,
+) -> EvaluatorResult {
+  fold_items(focus, [], fn(acc, item, index) {
+    case evaluate(criteria, item_context(context, item, index)) {
+      Ok([value.Boolean(True)]) -> Ok(list.append(acc, [item]))
+      Ok(_) -> Ok(acc)
+      Error(e) -> Error(e)
     }
+  })
+}
+
+/// Evaluate `projection` against each focus item and concatenate the results.
+fn select_focus(
+  focus: Collection,
+  projection: ast.Expression,
+  context: EvaluationContext,
+) -> EvaluatorResult {
+  fold_items(focus, [], fn(acc, item, index) {
+    case evaluate(projection, item_context(context, item, index)) {
+      Ok(result) -> Ok(list.append(acc, result))
+      Error(e) -> Error(e)
+    }
+  })
+}
+
+fn item_context(
+  context: EvaluationContext,
+  item: FhirValue,
+  index: Int,
+) -> EvaluationContext {
+  context.create_nested_context(context, item)
+  |> context.with_iteration(item, index)
+}
+
+fn fold_items(
+  items: Collection,
+  acc: Collection,
+  f: fn(Collection, FhirValue, Int) -> EvaluatorResult,
+) -> EvaluatorResult {
+  fold_items_loop(items, acc, 0, f)
+}
+
+fn fold_items_loop(
+  items: Collection,
+  acc: Collection,
+  index: Int,
+  f: fn(Collection, FhirValue, Int) -> EvaluatorResult,
+) -> EvaluatorResult {
+  case items {
+    [] -> Ok(acc)
+    [item, ..rest] ->
+      case f(acc, item, index) {
+        Ok(next_acc) -> fold_items_loop(rest, next_acc, index + 1, f)
+        Error(e) -> Error(e)
+      }
+  }
+}
+
+fn with_int_arg(
+  arg: ast.Expression,
+  context: EvaluationContext,
+  f: fn(Int) -> EvaluatorResult,
+) -> EvaluatorResult {
+  case evaluate(arg, context) {
+    Ok([value.Integer(n)]) -> f(n)
+    Ok(_) ->
+      Error(error.type_error(
+        "expected a single integer argument",
+        "function call",
+      ))
     Error(e) -> Error(e)
   }
+}
+
+fn distinct(items: Collection) -> Collection {
+  list.fold(items, [], fn(acc, item) {
+    case list.contains(acc, item) {
+      True -> acc
+      False -> list.append(acc, [item])
+    }
+  })
 }
 
 // Collection literal evaluation

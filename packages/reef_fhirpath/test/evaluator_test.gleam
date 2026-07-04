@@ -275,11 +275,21 @@ pub fn evaluate_empty_function_test() {
   let ctx =
     context.new_context(value.Boolean(True))
     |> context.with_standard_functions
+  // empty() is false when the focus is non-empty (here the current value).
   let expr = ast.FunctionCall("empty", [])
 
   evaluator.evaluate(expr, ctx)
   |> should.be_ok
-  |> should.equal([])
+  |> should.equal([value.Boolean(False)])
+}
+
+pub fn evaluate_empty_function_on_empty_focus_test() {
+  let ctx = context.new_context(value.Empty)
+  let expr = ast.FunctionCall("empty", [])
+
+  evaluator.evaluate(expr, ctx)
+  |> should.be_ok
+  |> should.equal([value.Boolean(True)])
 }
 
 pub fn evaluate_unknown_function_test() {

@@ -25,6 +25,10 @@ pub type Expression {
 
   // Function Calls
   FunctionCall(name: String, arguments: List(Expression))
+  // A function invoked on a focus collection: `focus.name(args)`. The focus is
+  // the collection the function operates on; args stay unevaluated so lambda
+  // functions (where/select/all) can evaluate them per item.
+  MethodCall(focus: Expression, name: String, arguments: List(Expression))
 
   // Binary Operations
   // Mathematical
@@ -186,6 +190,15 @@ pub fn expression_to_string(expr: Expression) -> String {
     FunctionCall(name, arguments) -> {
       let arg_strings = list.map(arguments, expression_to_string)
       name <> "(" <> string.join(arg_strings, ", ") <> ")"
+    }
+    MethodCall(focus, name, arguments) -> {
+      let arg_strings = list.map(arguments, expression_to_string)
+      expression_to_string(focus)
+      <> "."
+      <> name
+      <> "("
+      <> string.join(arg_strings, ", ")
+      <> ")"
     }
 
     // Binary operations
