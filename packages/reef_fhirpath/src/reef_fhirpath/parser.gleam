@@ -425,6 +425,7 @@ fn token_to_binary_operator(tok: Token) -> Result(BinaryOperator, Nil) {
     token.Or -> Ok(ast.OrOp)
     token.Xor -> Ok(ast.XorOp)
     token.Implies -> Ok(ast.ImpliesOp)
+    token.Pipe -> Ok(ast.UnionOp)
     token.Contains -> Ok(ast.ContainsOp)
     token.In -> Ok(ast.InOp)
     token.Is -> Ok(ast.IsOp)
@@ -455,6 +456,7 @@ fn binary_operator_to_expression(
     ast.OrOp -> ast.Or(left, right)
     ast.XorOp -> ast.Xor(left, right)
     ast.ImpliesOp -> ast.Implies(left, right)
+    ast.UnionOp -> ast.Union(left, right)
     ast.ContainsOp -> ast.Contains(left, right)
     ast.InOp -> ast.In(left, right)
     ast.IsOp ->

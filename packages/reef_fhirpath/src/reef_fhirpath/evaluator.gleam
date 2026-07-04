@@ -81,6 +81,7 @@ fn do_evaluate(
     ast.Xor(left, right) -> evaluate_binary_op("xor", left, right, context)
     ast.Implies(left, right) ->
       evaluate_binary_op("implies", left, right, context)
+    ast.Union(left, right) -> evaluate_binary_op("union", left, right, context)
     ast.In(left, right) -> evaluate_binary_op("in", left, right, context)
     ast.Contains(left, right) ->
       evaluate_binary_op("contains", left, right, context)

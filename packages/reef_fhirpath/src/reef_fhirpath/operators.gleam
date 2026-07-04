@@ -46,6 +46,8 @@ pub fn apply_binary(
     "xor" -> logical(left, right, op)
     "implies" -> logical(left, right, op)
 
+    "union" -> Ok(union(left, right))
+
     "in" -> membership(left, right)
     "contains" -> membership(right, left)
 
@@ -377,6 +379,26 @@ fn values_equal(a: FhirValue, b: FhirValue) -> Bool {
             Ok(x), Ok(y) -> x == y
             _, _ -> a == b
           }
+      }
+  }
+}
+
+// --- union ---
+
+/// FHIRPath `|`: merge two collections and eliminate duplicates, preserving the
+/// order of first appearance (left collection first).
+fn union(left: Collection, right: Collection) -> Collection {
+  list.append(left, right)
+  |> dedup([])
+}
+
+fn dedup(items: Collection, seen: Collection) -> Collection {
+  case items {
+    [] -> []
+    [x, ..rest] ->
+      case list.any(seen, fn(y) { values_equal(x, y) }) {
+        True -> dedup(rest, seen)
+        False -> [x, ..dedup(rest, [x, ..seen])]
       }
   }
 }

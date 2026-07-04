@@ -128,6 +128,21 @@ pub fn membership_test() {
   |> should.equal(Ok(bool(True)))
 }
 
+// --- union ---
+
+pub fn union_test() {
+  let a = [value.Integer(1), value.Integer(2)]
+  let b = [value.Integer(2), value.Integer(3)]
+  // merge, dedup, order of first appearance
+  operators.apply_binary("union", a, b)
+  |> should.equal(Ok([value.Integer(1), value.Integer(2), value.Integer(3)]))
+}
+
+pub fn union_dedups_within_and_across_test() {
+  operators.apply_binary("union", int(1), int(1)) |> should.equal(Ok(int(1)))
+  operators.apply_binary("union", [], int(5)) |> should.equal(Ok(int(5)))
+}
+
 // --- unary ---
 
 pub fn unary_test() {

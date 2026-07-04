@@ -74,6 +74,11 @@ fn tokenize_helper(
         )
       tokenize_helper(input, pos + 1, line, col + 1, [tok, ..acc])
     }
+    "|" -> {
+      let tok =
+        token.TokenWithPosition(token.Pipe, token.TokenPosition(line, col, pos))
+      tokenize_helper(input, pos + 1, line, col + 1, [tok, ..acc])
+    }
     "=" -> {
       let tok =
         token.TokenWithPosition(

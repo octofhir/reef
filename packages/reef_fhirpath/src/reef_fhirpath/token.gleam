@@ -37,6 +37,9 @@ pub type Token {
   Implies
   Not
 
+  // Operators - Collection
+  Pipe
+
   // Operators - String matching
   Contains
   In
@@ -101,6 +104,7 @@ pub fn token_to_string(token: Token) -> String {
     Xor -> "xor"
     Implies -> "implies"
     Not -> "not"
+    Pipe -> "|"
     Contains -> "contains"
     In -> "in"
     Is -> "is"

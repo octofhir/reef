@@ -50,6 +50,7 @@ pub type Expression {
   Implies(left: Expression, right: Expression)
 
   // String/Collection operations
+  Union(left: Expression, right: Expression)
   Contains(left: Expression, right: Expression)
   In(left: Expression, right: Expression)
 
@@ -90,6 +91,7 @@ pub type BinaryOperator {
   ImpliesOp
 
   // String/Collection
+  UnionOp
   ContainsOp
   InOp
 
@@ -114,6 +116,9 @@ pub fn binary_op_precedence(op: BinaryOperator) -> Int {
 
     // Type operators
     IsOp | AsOp -> 10
+
+    // Union
+    UnionOp -> 10
 
     // Relational
     Lt | Le | Gt | Ge -> 9
@@ -283,6 +288,12 @@ pub fn expression_to_string(expr: Expression) -> String {
       <> expression_to_string(right)
       <> ")"
 
+    Union(left, right) ->
+      "("
+      <> expression_to_string(left)
+      <> " | "
+      <> expression_to_string(right)
+      <> ")"
     Contains(left, right) ->
       "("
       <> expression_to_string(left)
