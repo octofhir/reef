@@ -8,6 +8,7 @@ import reef_fhirpath/context.{type EvaluationContext}
 import reef_fhirpath/error.{type EvaluationError}
 import reef_fhirpath/indexing
 import reef_fhirpath/navigation
+import reef_fhirpath/operators
 import reef_fhirpath/parser
 import reef_fhirpath/value.{type Collection, type FhirValue}
 
@@ -292,29 +293,27 @@ fn evaluate_index(
   }
 }
 
-// Binary operation evaluation (placeholder)
+// Binary operation evaluation: evaluate both operands, then apply the operator
+// semantics from the operators module (pure over the resulting collections).
 fn evaluate_binary_op(
   op: String,
-  _left: ast.Expression,
-  _right: ast.Expression,
-  _context: EvaluationContext,
+  left: ast.Expression,
+  right: ast.Expression,
+  context: EvaluationContext,
 ) -> EvaluatorResult {
-  Error(error.runtime_error(
-    "Binary operator '" <> op <> "' not yet implemented",
-    "binary operation",
-  ))
+  use l <- result.try(evaluate(left, context))
+  use r <- result.try(evaluate(right, context))
+  operators.apply_binary(op, l, r)
 }
 
-// Unary operation evaluation (placeholder)
+// Unary operation evaluation.
 fn evaluate_unary_op(
   op: String,
-  _expr: ast.Expression,
-  _context: EvaluationContext,
+  expr: ast.Expression,
+  context: EvaluationContext,
 ) -> EvaluatorResult {
-  Error(error.runtime_error(
-    "Unary operator '" <> op <> "' not yet implemented",
-    "unary operation",
-  ))
+  use operand <- result.try(evaluate(expr, context))
+  operators.apply_unary(op, operand)
 }
 
 // Function call evaluation

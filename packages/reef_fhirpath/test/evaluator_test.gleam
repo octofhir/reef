@@ -231,38 +231,42 @@ pub fn evaluate_index_expression_test() {
 
 // Binary operation tests (currently all should return not implemented errors)
 
-pub fn evaluate_addition_not_implemented_test() {
+pub fn evaluate_addition_test() {
   let ctx = context.new_context(value.Boolean(True))
   let expr = ast.Addition(ast.IntegerLiteral(1), ast.IntegerLiteral(2))
 
   evaluator.evaluate(expr, ctx)
-  |> should.be_error
+  |> should.be_ok
+  |> should.equal([value.Integer(3)])
 }
 
-pub fn evaluate_equal_not_implemented_test() {
+pub fn evaluate_equal_test() {
   let ctx = context.new_context(value.Boolean(True))
   let expr = ast.Equal(ast.IntegerLiteral(1), ast.IntegerLiteral(1))
 
   evaluator.evaluate(expr, ctx)
-  |> should.be_error
+  |> should.be_ok
+  |> should.equal([value.Boolean(True)])
 }
 
-// Unary operation tests (currently all should return not implemented errors)
+// Unary operations
 
-pub fn evaluate_unary_minus_not_implemented_test() {
+pub fn evaluate_unary_minus_test() {
   let ctx = context.new_context(value.Boolean(True))
   let expr = ast.UnaryMinus(ast.IntegerLiteral(5))
 
   evaluator.evaluate(expr, ctx)
-  |> should.be_error
+  |> should.be_ok
+  |> should.equal([value.Integer(-5)])
 }
 
-pub fn evaluate_not_not_implemented_test() {
+pub fn evaluate_not_test() {
   let ctx = context.new_context(value.Boolean(True))
   let expr = ast.Not(ast.BooleanLiteral(True))
 
   evaluator.evaluate(expr, ctx)
-  |> should.be_error
+  |> should.be_ok
+  |> should.equal([value.Boolean(False)])
 }
 
 // Function call tests
