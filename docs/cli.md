@@ -141,8 +141,13 @@ Notes:
 - String functions: `length`, `upper`, `lower`, `toChars`, `startsWith`,
   `endsWith`, `contains`, `matches`, `indexOf`, `replace`, `substring`.
 - Math functions: `abs`, `ceiling`, `floor`, `round`, `sqrt`, `power`.
-- Not yet supported: `is`/`as` type operators and many library functions
-  (string/math/collection) — roadmap M4.
+- Conversions: `toInteger`, `toDecimal`, `toString`, `toBoolean`,
+  `convertsToInteger`/`Decimal`/`String`/`Boolean`.
+- Collection functions: `combine`, `intersect`, `exclude`, `subsetOf`,
+  `supersetOf`, `allTrue`, `anyTrue`, `allFalse`, `anyFalse`.
+- `iif(condition, then [, else])` and the `is`/`as` type operators.
+- Not yet supported: `repeat`, `aggregate`, `ofType`, `children`/`descendants`,
+  date/time arithmetic and `today()`/`now()` — roadmap M4.
 
 ### `parse` — inspect a FHIRPath expression
 

@@ -130,12 +130,15 @@ CI, `reef fhirpath '<expr>' file.json` works from the CLI.
   - ☑ String fns: `length`, `upper`, `lower`, `toChars`, `startsWith`,
     `endsWith`, `contains`, `matches`, `indexOf`, `replace`, `substring`.
   - ☑ Math fns: `abs`, `ceiling`, `floor`, `round`, `sqrt`, `power`.
+  - ☑ Conversions: `toInteger`, `toDecimal`, `toString`, `toBoolean`,
+    `convertsToInteger/Decimal/String/Boolean`.
+  - ☑ Collection fns: `combine`, `intersect`, `exclude`, `subsetOf`,
+    `supersetOf`, `allTrue`, `anyTrue`, `allFalse`, `anyFalse`.
+  - ☑ `iif(condition, then [, else])`.
+  - ☑ `is`/`as` type operators.
   - ☐ More functions toward fhirpath-rs parity: `repeat`, `aggregate`,
-    `ofType`, `children`/`descendants`, collection (`combine`, `intersect`,
-    `exclude`, `subsetOf`, `supersetOf`), `iif`, `trim`/`split`/`join`,
-    conversions (`toInteger`, `toDecimal`, `toString`, `convertsToX`), boolean
-    aggregates (`allTrue`/`anyTrue`).
-  - ☐ `is`/`as` type operators.
+    `ofType`, `children`/`descendants`, `trim`/`split`/`join`,
+    `toChars` variants, date/time arithmetic + `today()`/`now()`.
   - ☐ Conformance harness against `fhir-test-cases` + benchmark vs fhirpath-rs.
 - **M5 — Toolkit breadth.** `reef convert` (json↔xml), bundle ops, diff, `reef sof`
   (SQL-on-FHIR view runner, ref `sof/`), interactive REPL.
