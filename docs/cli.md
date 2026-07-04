@@ -120,16 +120,26 @@ gleam run -- fhirpath "2 + 3 * 4" --data '{}'                 # -> 14
 gleam run -- fhirpath "7 / 2" --data '{}'                     # -> 3.5
 gleam run -- fhirpath "true and false" --data '{}'            # -> false
 gleam run -- fhirpath "'Al' in name.given" --data '{"name":[{"given":["Al"]}]}'  # -> true
+
+# functions, including where/select lambdas and chaining
+P='{"name":[{"use":"official","given":["Al","Bo"]},{"use":"nick","given":["Ali"]}]}'
+gleam run -- fhirpath "name.count()" --data "$P"                        # -> 2
+gleam run -- fhirpath "name.where(use = 'official').given" --data "$P"  # -> Al, Bo
+gleam run -- fhirpath "name.select(use)" --data "$P"                    # -> official, nick
+gleam run -- fhirpath "name.given.distinct().count()" --data "$P"      # -> 3
 ```
 
 Notes:
 - A leading resource type is optional: `Patient.name` and `name` are equivalent
   when the input is a Patient.
 - Operators work: arithmetic (`+ - * / div mod`), comparison (`< <= > >=`),
-  equality (`= !=`), boolean logic (`and or xor implies`), membership
-  (`in`, `contains`), and unary `-`/`not`.
-- Not yet supported: the `|` union operator and `is`/`as` type operators
-  (roadmap M4).
+  equality (`= !=`), boolean logic (`and or xor implies`), union (`|`),
+  membership (`in`, `contains`), and unary `-`/`not`.
+- Functions work: `empty`, `exists([criteria])`, `count`, `first`, `last`,
+  `tail`, `single`, `distinct`, `isDistinct`, `skip`, `take`, `not`, and the
+  lambda functions `where`, `select`, `all`.
+- Not yet supported: `is`/`as` type operators and many library functions
+  (string/math/collection) — roadmap M4.
 
 ### `parse` — inspect a FHIRPath expression
 
