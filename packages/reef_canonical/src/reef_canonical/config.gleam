@@ -50,6 +50,12 @@ pub fn tarball_url(config: Config, name: String, version: String) -> String {
   join_url(config.registry, name) <> "/" <> version
 }
 
+/// URL of a package's npm-style metadata document: `<registry>/<name>`.
+/// Returns `{ "dist-tags": { "latest": … }, "versions": { … } }`.
+pub fn metadata_url(config: Config, name: String) -> String {
+  join_url(config.registry, name)
+}
+
 fn join_url(base: String, path: String) -> String {
   case string.ends_with(base, "/") {
     True -> base <> path

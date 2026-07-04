@@ -31,6 +31,21 @@ pub fn default_config() -> Config {
   config.default()
 }
 
+/// Install a package, resolving a version spec first. `"latest"` (or `""`)
+/// resolves to the registry's newest release; any other value is an explicit
+/// version. Use this when the caller may not know the exact version.
+pub fn install_spec(
+  cfg: Config,
+  name: String,
+  version_spec: String,
+) -> Result(InstallReport, InstallError) {
+  use version <- result.try(
+    registry.resolve_version(cfg, name, version_spec)
+    |> result.map_error(DownloadFailed),
+  )
+  install(cfg, name, version)
+}
+
 /// Install a package version: download its tarball, extract it into the cache
 /// and build the canonical index.
 pub fn install(

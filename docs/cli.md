@@ -140,12 +140,15 @@ FHIR cache at `~/.fhir/packages/`, then index every canonical resource in it.
 
 ```bash
 reef canonical install <name> <version>
-reef download <name> <version>            # alias
+reef canonical install <name>             # newest version (dist-tags.latest)
+reef canonical install <name> latest      # same, explicit
+reef download <name> [version]            # alias
 ```
 
 ```bash
 cd apps/reef_cli
 gleam run -- canonical install hl7.fhir.uv.tools 0.4.0
+gleam run -- canonical install hl7.fhir.uv.tools        # -> resolves to latest
 ```
 
 Output:

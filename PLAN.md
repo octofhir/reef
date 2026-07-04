@@ -109,8 +109,9 @@ CI, `reef fhirpath '<expr>' file.json` works from the CLI.
   - ☑ `reef_canonical` MVP — install (tarball-direct), extract, index, resolve;
     `reef canonical install|list|resolve` + `download`/`resolve` aliases.
   - ☐ R4B/R5 generation; JSON encoders/decoders for `reef_fhir`.
-  - ☐ Deepen `reef_canonical`: npm + packages2 protocols, version-range resolve
-    (`install pkg latest`), SQLite index, lockfile, CAS storage.
+  - ☑ `install <pkg> latest` — version resolution via npm `dist-tags.latest`.
+  - ☐ Deepen `reef_canonical`: full npm + packages2 protocols, semver-range
+    resolve, SQLite index, lockfile, CAS storage.
 - **M3 — Validation.** Port `fhirschema` → `reef_schema`; `reef validate resource.json --profile`.
 - **M4 — FHIRPath completeness.** Drive `reef_fhirpath` to full spec vs `fhirpath-rs`
   conformance + `fhir-test-cases`. Terminology fns via `ucum-rs` port.

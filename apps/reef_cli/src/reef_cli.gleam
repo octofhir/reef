@@ -28,7 +28,9 @@ pub fn main() {
 
     // FHIR package management (reef_canonical)
     ["canonical", "install", name, version] -> cmd_install(name, version)
+    ["canonical", "install", name] -> cmd_install(name, "latest")
     ["download", name, version] -> cmd_install(name, version)
+    ["download", name] -> cmd_install(name, "latest")
     ["canonical", "list"] -> cmd_list()
     ["canonical", "resolve", url] -> cmd_resolve(url)
     ["resolve", url] -> cmd_resolve(url)
@@ -99,10 +101,10 @@ fn format_value(v: FhirValue) -> String {
 
 // --- FHIR package commands ---
 
-fn cmd_install(name: String, version: String) {
+fn cmd_install(name: String, version_spec: String) {
   let cfg = reef_canonical.default_config()
-  io.println("Installing " <> name <> "@" <> version <> " …")
-  case reef_canonical.install(cfg, name, version) {
+  io.println("Installing " <> name <> "@" <> version_spec <> " …")
+  case reef_canonical.install_spec(cfg, name, version_spec) {
     Ok(report) ->
       io.println("Installed " <> reef_canonical.report_to_string(report))
     Error(e) -> fail(reef_canonical.install_error_to_string(e))
@@ -152,8 +154,8 @@ COMMANDS:
   fhirpath <expr> <file>    Evaluate a FHIRPath expression over a FHIR JSON file
   fhirpath <expr> --data J  Evaluate over an inline JSON string
 
-  canonical install <n> <v> Download a FHIR package into ~/.fhir/packages
-  download <name> <version> Alias for `canonical install`
+  canonical install <n> [v] Download a FHIR package (version defaults to latest)
+  download <name> [version] Alias for `canonical install`
   canonical list            List installed FHIR packages
   canonical resolve <url>   Resolve a canonical URL to its resource
   resolve <url>             Alias for `canonical resolve`

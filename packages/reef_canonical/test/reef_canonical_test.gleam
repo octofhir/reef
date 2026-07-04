@@ -3,6 +3,7 @@ import gleeunit
 import gleeunit/should
 import reef_canonical/config
 import reef_canonical/index.{IndexEntry}
+import reef_canonical/registry
 
 pub fn main() {
   gleeunit.main()
@@ -91,6 +92,13 @@ pub fn index_find_ignores_version_suffix_test() {
   // A `url|version` query resolves by base URL.
   index.find(entries, "http://a/X|1.0.0")
   |> should.be_some
+}
+
+pub fn resolve_explicit_version_is_passthrough_test() {
+  // An explicit version needs no network round-trip.
+  let cfg = config.default()
+  registry.resolve_version(cfg, "hl7.fhir.r4.core", "4.0.1")
+  |> should.equal(Ok("4.0.1"))
 }
 
 pub fn split_version_test() {
