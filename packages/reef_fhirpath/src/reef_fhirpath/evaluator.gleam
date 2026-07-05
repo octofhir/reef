@@ -558,6 +558,9 @@ fn call_function(
     "allFalse", [] -> Ok([value.Boolean(list.all(focus, is_false))])
     "anyFalse", [] -> Ok([value.Boolean(list.any(focus, is_false))])
 
+    // --- coalesce(a, b, ...): first argument that evaluates non-empty ---
+    "coalesce", args -> coalesce_args(args, context)
+
     // --- iif(condition, then [, else]) ---
     "iif", [cond, then_expr] -> iif(cond, then_expr, option.None, context)
     "iif", [cond, then_expr, else_expr] ->
@@ -598,6 +601,14 @@ fn call_function(
     "replaceMatches", [a1, a2] ->
       string_with_two(focus, a1, a2, context, fn(s, pat, sub) {
         [value.String(regex_replace(s, pat, sub))]
+      })
+    "escape", [arg] ->
+      string_with_arg(focus, arg, context, fn(s, kind) {
+        [value.String(escape_str(s, kind))]
+      })
+    "unescape", [arg] ->
+      string_with_arg(focus, arg, context, fn(s, kind) {
+        [value.String(unescape_str(s, kind))]
       })
 
     // --- more math functions ---
@@ -816,6 +827,57 @@ fn project_all(
       Error(e) -> Error(e)
     }
   })
+}
+
+/// `coalesce(a, b, ...)`: return the first argument that evaluates to a
+/// non-empty collection; empty if none do.
+fn coalesce_args(
+  args: List(ast.Expression),
+  context: EvaluationContext,
+) -> EvaluatorResult {
+  case args {
+    [] -> Ok([])
+    [arg, ..rest] ->
+      case evaluate(arg, context) {
+        Ok([]) -> coalesce_args(rest, context)
+        Ok(collection) -> Ok(collection)
+        Error(e) -> Error(e)
+      }
+  }
+}
+
+/// HTML/JSON string escaping for `escape(kind)`.
+fn escape_str(s: String, kind: String) -> String {
+  case kind {
+    "html" ->
+      s
+      |> string.replace("&", "&amp;")
+      |> string.replace("<", "&lt;")
+      |> string.replace(">", "&gt;")
+      |> string.replace("\"", "&quot;")
+    "json" ->
+      s
+      |> string.replace("\\", "\\\\")
+      |> string.replace("\"", "\\\"")
+    _ -> s
+  }
+}
+
+/// Inverse of `escape_str`, for `unescape(kind)`.
+fn unescape_str(s: String, kind: String) -> String {
+  case kind {
+    "html" ->
+      s
+      |> string.replace("&lt;", "<")
+      |> string.replace("&gt;", ">")
+      |> string.replace("&quot;", "\"")
+      |> string.replace("&amp;", "&")
+    "json" ->
+      s
+      |> string.replace("\\\"", "\"")
+      |> string.replace("\\\\", "\\")
+    _ -> s
+  }
 }
 
 fn fold_items(
