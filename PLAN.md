@@ -140,11 +140,14 @@ CI, `reef fhirpath '<expr>' file.json` works from the CLI.
     `ofType`, `children`/`descendants`, `trim`/`split`/`join`,
     `toChars` variants, date/time arithmetic + `today()`/`now()`.
   - ☑ Conformance harness (`just conformance` over `test-cases/*.json`).
-    **Currently 764/1103 (69%) runnable pass.** Landed via it: `@` date/time
-    literals, `N.method()` tokenizing, `//`+`/* */` comments, ~50 functions
+    **Currently 800/1103 (72%) runnable pass.** Landed via it: `@` date/time
+    literals, `N.method()` tokenizing, `//`+`/* */` comments, ~55 functions
     (string/math/conversion/collection/date-component/tree/`type`/`sort`/
-    date-conversions), `~`/`!~` equivalence, `&` concat, `%`-variables +
-    `defineVariable`.
+    date-conversions/`ofType`/`today`/`now`), `~`/`!~` equivalence, `&` concat,
+    `%`-variables + `defineVariable`, precision-aware date/time comparison.
+    Remaining big buckets need engines: quantity + UCUM unit conversion
+    (`ucum-rs` port), decimal boundary/precision fns, terminology/reference
+    resolution (`conformsTo`/`resolve`/`extension`).
   - ☐ Raise conformance: date component fns (`yearOf`/`monthOf`/`dayOf`/…),
     `children`/`descendants`, `repeat`, `aggregate`, `%`-variables +
     `defineVariable`, quantities/UCUM, date arithmetic + `today()`/`now()`.
