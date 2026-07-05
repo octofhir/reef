@@ -3,6 +3,7 @@ import gleam/float
 import gleam/int
 import gleam/list
 import gleam/option
+import gleam/order
 import gleam/result
 import gleam/string
 import reef_fhirpath/ast
@@ -476,6 +477,17 @@ fn call_function(
     "convertsToDecimal", [] -> converts_to(focus, to_decimal)
     "convertsToString", [] -> converts_to(focus, to_string_value)
     "convertsToBoolean", [] -> converts_to(focus, to_boolean)
+    "toDate", [] -> convert_one(focus, to_date)
+    "toDateTime", [] -> convert_one(focus, to_datetime)
+    "toTime", [] -> convert_one(focus, to_time)
+    "convertsToDate", [] -> converts_to(focus, to_date)
+    "convertsToDateTime", [] -> converts_to(focus, to_datetime)
+    "convertsToTime", [] -> converts_to(focus, to_time)
+
+    // --- reflection + sorting ---
+    "type", [] -> Ok(list.map(focus, type_info))
+    "sort", [] -> Ok(list.sort(focus, fhir_compare))
+    "sort", [key] -> sort_by(focus, key, context)
 
     // --- collection functions ---
     "combine", [other] ->
@@ -1057,6 +1069,121 @@ fn type_name_of(expr: ast.Expression) -> String {
     ast.Identifier(n) -> n
     ast.PathExpression(base, n) -> type_name_of(base) <> "." <> n
     _ -> ""
+  }
+}
+
+// --- reflection: type() ---
+
+fn type_info(v: FhirValue) -> FhirValue {
+  let #(ns, name) = case v {
+    value.Boolean(_) -> #("System", "Boolean")
+    value.Integer(_) -> #("System", "Integer")
+    value.Decimal(_) -> #("System", "Decimal")
+    value.String(_) -> #("System", "String")
+    value.Date(_) -> #("System", "Date")
+    value.DateTime(_) -> #("System", "DateTime")
+    value.Time(_) -> #("System", "Time")
+    value.Quantity(_, _) -> #("System", "Quantity")
+    value.Object(props) ->
+      case dict.get(props, "resourceType") {
+        Ok(value.String(rt)) -> #("FHIR", rt)
+        _ -> #("System", "Object")
+      }
+    _ -> #("System", "Object")
+  }
+  value.Object(
+    dict.from_list([
+      #("namespace", value.String(ns)),
+      #("name", value.String(name)),
+    ]),
+  )
+}
+
+// --- date/time conversions ---
+
+fn to_date(v: FhirValue) -> Result(FhirValue, Nil) {
+  case v {
+    value.Date(_) -> Ok(v)
+    value.DateTime(s) -> Ok(value.Date(before_t(s)))
+    value.String(s) ->
+      case regex_match_full(s, "[0-9]{4}(-[0-9]{2}(-[0-9]{2})?)?") {
+        True -> Ok(value.Date(s))
+        False -> Error(Nil)
+      }
+    _ -> Error(Nil)
+  }
+}
+
+fn to_datetime(v: FhirValue) -> Result(FhirValue, Nil) {
+  case v {
+    value.DateTime(_) -> Ok(v)
+    value.Date(s) -> Ok(value.DateTime(s))
+    value.String(s) ->
+      case
+        regex_match_full(
+          s,
+          "[0-9]{4}(-[0-9]{2}(-[0-9]{2}(T[0-9]{2}(:[0-9]{2}(:[0-9]{2}(\\.[0-9]+)?)?)?(Z|[+-][0-9]{2}:[0-9]{2})?)?)?)?",
+        )
+      {
+        True -> Ok(value.DateTime(s))
+        False -> Error(Nil)
+      }
+    _ -> Error(Nil)
+  }
+}
+
+fn to_time(v: FhirValue) -> Result(FhirValue, Nil) {
+  case v {
+    value.Time(_) -> Ok(v)
+    value.String(s) ->
+      case regex_match_full(s, "[0-9]{2}(:[0-9]{2}(:[0-9]{2}(\\.[0-9]+)?)?)?") {
+        True -> Ok(value.Time(s))
+        False -> Error(Nil)
+      }
+    _ -> Error(Nil)
+  }
+}
+
+fn before_t(s: String) -> String {
+  case string.split_once(s, "T") {
+    Ok(#(d, _)) -> d
+    Error(_) -> s
+  }
+}
+
+// --- sorting ---
+
+fn sort_by(
+  focus: Collection,
+  key_expr: ast.Expression,
+  context: EvaluationContext,
+) -> EvaluatorResult {
+  let keyed =
+    list.index_map(focus, fn(item, index) {
+      let key = case evaluate(key_expr, item_context(context, item, index)) {
+        Ok([k, ..]) -> k
+        _ -> value.Empty
+      }
+      #(key, item)
+    })
+  keyed
+  |> list.sort(fn(a, b) { fhir_compare(a.0, b.0) })
+  |> list.map(fn(pair) { pair.1 })
+  |> Ok
+}
+
+fn fhir_compare(a: FhirValue, b: FhirValue) -> order.Order {
+  case a, b {
+    value.Integer(x), value.Integer(y) -> int.compare(x, y)
+    value.Decimal(x), value.Decimal(y) -> float.compare(x, y)
+    value.Integer(x), value.Decimal(y) -> float.compare(int.to_float(x), y)
+    value.Decimal(x), value.Integer(y) -> float.compare(x, int.to_float(y))
+    value.String(x), value.String(y) -> string.compare(x, y)
+    value.Date(x), value.Date(y)
+    | value.DateTime(x), value.DateTime(y)
+    | value.Time(x), value.Time(y)
+    -> string.compare(x, y)
+    _, _ -> order.Eq
   }
 }
 

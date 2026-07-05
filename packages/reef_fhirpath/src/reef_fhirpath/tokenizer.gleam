@@ -69,14 +69,21 @@ fn tokenize_helper(
         )
       tokenize_helper(input, pos + 1, line, col + 1, [tok, ..acc])
     }
-    "/" -> {
-      let tok =
-        token.TokenWithPosition(
-          token.Divide,
-          token.TokenPosition(line, col, pos),
-        )
-      tokenize_helper(input, pos + 1, line, col + 1, [tok, ..acc])
-    }
+    "/" ->
+      case string.slice(input, pos + 1, 1) {
+        // `//` line comment — skip to end of line.
+        "/" -> skip_line_comment(input, pos + 2, line, col, acc)
+        // `/* … */` block comment.
+        "*" -> skip_block_comment(input, pos + 2, line, col + 2, acc)
+        _ -> {
+          let tok =
+            token.TokenWithPosition(
+              token.Divide,
+              token.TokenPosition(line, col, pos),
+            )
+          tokenize_helper(input, pos + 1, line, col + 1, [tok, ..acc])
+        }
+      }
     "|" -> {
       let tok =
         token.TokenWithPosition(token.Pipe, token.TokenPosition(line, col, pos))
@@ -282,6 +289,41 @@ fn read_string_content(input: String, pos: Int, acc: String) -> #(String, Int) {
     }
     "" -> #(acc, pos)
     char -> read_string_content(input, pos + 1, acc <> char)
+  }
+}
+
+/// Skip a `//` line comment up to (not including) the newline.
+fn skip_line_comment(
+  input: String,
+  pos: Int,
+  line: Int,
+  col: Int,
+  acc: List(TokenWithPosition),
+) -> Result(List(TokenWithPosition), TokenizeError) {
+  case string.slice(input, pos, 1) {
+    "" -> tokenize_helper(input, pos, line, col, acc)
+    "\n" -> tokenize_helper(input, pos, line, col, acc)
+    _ -> skip_line_comment(input, pos + 1, line, col, acc)
+  }
+}
+
+/// Skip a `/* … */` block comment, tracking newlines.
+fn skip_block_comment(
+  input: String,
+  pos: Int,
+  line: Int,
+  col: Int,
+  acc: List(TokenWithPosition),
+) -> Result(List(TokenWithPosition), TokenizeError) {
+  case string.slice(input, pos, 1) {
+    "" -> tokenize_helper(input, pos, line, col, acc)
+    "*" ->
+      case string.slice(input, pos + 1, 1) {
+        "/" -> tokenize_helper(input, pos + 2, line, col + 2, acc)
+        _ -> skip_block_comment(input, pos + 1, line, col + 1, acc)
+      }
+    "\n" -> skip_block_comment(input, pos + 1, line + 1, 1, acc)
+    _ -> skip_block_comment(input, pos + 1, line, col + 1, acc)
   }
 }
 
