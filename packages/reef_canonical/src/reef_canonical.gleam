@@ -10,12 +10,14 @@ import gleam/int
 import gleam/list
 import gleam/result
 import gleam/set.{type Set}
+import gleam/string
 import reef_canonical/archive
 import reef_canonical/config.{type Config}
 import reef_canonical/index.{type IndexEntry}
 import reef_canonical/registry
 import reef_canonical/resolver.{type Resolved}
 import reef_canonical/store
+import simplifile
 
 pub type InstallError {
   DownloadFailed(registry.RegistryError)
@@ -134,6 +136,21 @@ fn install_worklist(
           }
         }
       }
+  }
+}
+
+/// Remove an installed package version from the cache.
+pub fn remove(
+  cfg: Config,
+  name: String,
+  version: String,
+) -> Result(Nil, String) {
+  let dir = config.package_dir(cfg, name, version)
+  case simplifile.is_directory(dir) {
+    Ok(True) ->
+      simplifile.delete(dir)
+      |> result.map_error(fn(e) { "cannot remove: " <> string.inspect(e) })
+    _ -> Error("not installed: " <> name <> "-" <> version)
   }
 }
 

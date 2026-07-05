@@ -36,6 +36,7 @@ pub fn main() {
     ["canonical", "install", name] -> cmd_install(name, "latest")
     ["download", name, version] -> cmd_install(name, version)
     ["download", name] -> cmd_install(name, "latest")
+    ["canonical", "remove", name, version] -> cmd_remove(name, version)
     ["canonical", "list"] -> cmd_list()
     ["canonical", "resolve", url] -> cmd_resolve(url)
     ["resolve", url] -> cmd_resolve(url)
@@ -144,6 +145,14 @@ fn cmd_install_tree(name: String, version_spec: String) {
   }
 }
 
+fn cmd_remove(name: String, version: String) {
+  let cfg = reef_canonical.default_config()
+  case reef_canonical.remove(cfg, name, version) {
+    Ok(_) -> io.println("Removed " <> name <> "@" <> version)
+    Error(e) -> fail(e)
+  }
+}
+
 fn cmd_list() {
   let cfg = reef_canonical.default_config()
   case reef_canonical.list_installed(cfg) {
@@ -191,6 +200,7 @@ COMMANDS:
                             semver range like ^0.4.0; defaults to latest)
   canonical install <n> [v] --deps   Also install transitive dependencies
   download <name> [version] Alias for `canonical install`
+  canonical remove <n> <v>  Remove an installed package version
   canonical list            List installed FHIR packages
   canonical resolve <url>   Resolve a canonical URL to its resource
   resolve <url>             Alias for `canonical resolve`
