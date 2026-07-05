@@ -8,10 +8,12 @@ command parity with [reason-healthcare/rh](https://github.com/reason-healthcare/
 but ported from the battle-tested `octofhir/*` Rust implementations and running on
 the BEAM (and, later, JS).
 
-> Status: **early**. Working today: FHIRPath core (`reef_fhirpath` — tokenizer,
-> Pratt parser, evaluator, 150 tests), a FHIR package manager (`reef_canonical`
-> — install/resolve), and generated R4 model types (`reef_fhir`, 658 types).
-> The rest of the toolkit is on the roadmap. See [PLAN.md](PLAN.md).
+> Status: **early**. Working today: FHIRPath (`reef_fhirpath` — parser +
+> evaluator, ~78% of the official conformance suite, backed by a real UCUM
+> engine), a FHIR package manager (`reef_canonical` — install/resolve),
+> generated R4 model types (`reef_fhir`, 658 types), and a UCUM engine
+> (`reef_ucum` — parse/compare/convert units). The rest of the toolkit is on
+> the roadmap. See [PLAN.md](PLAN.md).
 
 ## Layout
 
@@ -24,7 +26,8 @@ reef/
 ├── packages/
 │   ├── reef_fhirpath/   # tokenizer, parser, evaluator — the FHIRPath core (lib #1)
 │   ├── reef_canonical/  # FHIR package manager — install, index, resolve
-│   └── reef_fhir/       # generated FHIR R4 model types (inkgen Gleam backend)
+│   ├── reef_fhir/       # generated FHIR R4 model types (inkgen Gleam backend)
+│   └── reef_ucum/       # UCUM engine — parse, canonicalize, compare, convert units
 ├── apps/
 │   └── reef_cli/        # the `reef` binary
 ├── test-cases/          # shared FHIRPath fixtures
