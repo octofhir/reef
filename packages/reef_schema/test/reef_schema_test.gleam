@@ -212,3 +212,64 @@ pub fn constraint_violated_test() {
   let assert [issue] = constrained_errors(r)
   issue.path |> should.equal("Patient")
 }
+
+// SD with typed primitives to exercise FHIR format/range validation.
+const primitives_sd = "{
+  \"resourceType\": \"StructureDefinition\",
+  \"type\": \"Obs\",
+  \"kind\": \"resource\",
+  \"url\": \"http://example.org/Obs\",
+  \"snapshot\": { \"element\": [
+    { \"path\": \"Obs\", \"min\": 0, \"max\": \"*\" },
+    { \"path\": \"Obs.when\", \"min\": 0, \"max\": \"1\", \"type\": [{\"code\":\"date\"}] },
+    { \"path\": \"Obs.status\", \"min\": 0, \"max\": \"1\", \"type\": [{\"code\":\"code\"}] },
+    { \"path\": \"Obs.count\", \"min\": 0, \"max\": \"1\", \"type\": [{\"code\":\"positiveInt\"}] }
+  ] }
+}"
+
+fn prim_errors(json: String) -> List(validate.Issue) {
+  let assert Ok(sch) = schema.parse(primitives_sd)
+  let assert Ok(resource) = fjson.parse(json)
+  filter_errors(validate.validate(sch, resource))
+}
+
+pub fn valid_primitives_test() {
+  let r =
+    "{\"resourceType\":\"Obs\",\"when\":\"2024-02-29\",\"status\":\"final\",\"count\":3}"
+  prim_errors(r) |> should.equal([])
+}
+
+pub fn invalid_calendar_date_test() {
+  // 2023 is not a leap year -> Feb 29 invalid
+  let r = "{\"resourceType\":\"Obs\",\"when\":\"2023-02-29\"}"
+  let assert [issue] = prim_errors(r)
+  issue.code |> should.equal(validate.code_invalid_value)
+  issue.path |> should.equal("Obs.when")
+}
+
+pub fn malformed_date_test() {
+  let r = "{\"resourceType\":\"Obs\",\"when\":\"not-a-date\"}"
+  let assert [issue] = prim_errors(r)
+  issue.code |> should.equal(validate.code_invalid_value)
+}
+
+pub fn code_regex_test() {
+  // leading whitespace violates the code regex
+  let r = "{\"resourceType\":\"Obs\",\"status\":\" final\"}"
+  let assert [issue] = prim_errors(r)
+  issue.code |> should.equal(validate.code_invalid_value)
+  issue.path |> should.equal("Obs.status")
+}
+
+pub fn positive_int_range_test() {
+  let r = "{\"resourceType\":\"Obs\",\"count\":0}"
+  let assert [issue] = prim_errors(r)
+  issue.code |> should.equal(validate.code_invalid_value)
+  issue.path |> should.equal("Obs.count")
+}
+
+pub fn wrong_type_has_code_test() {
+  let r = "{\"resourceType\":\"Obs\",\"count\":\"three\"}"
+  let assert [issue] = prim_errors(r)
+  issue.code |> should.equal(validate.code_wrong_type)
+}

@@ -140,10 +140,16 @@ CI, `reef fhirpath '<expr>' file.json` works from the CLI.
     (warnings). Named complex types (HumanName, …) validated by recursing
     through a `Resolver`. `reef validate resource.json` wires the resolver to
     `reef_canonical` (verified end-to-end vs R4 core).
-  - ☐ Constraint (FHIRPath invariant) evaluation via `reef_fhirpath`
-    (parsed + stored, not yet run), value-set binding checks, profiles
-    (`--profile`), slicing/discriminators, snapshot generation from
-    differential + base.
+  - ☑ FHIRPath invariant (constraint) evaluation via `reef_fhirpath`
+    (conservative: flag only explicit `false`, skip unsupported/errored).
+  - ☑ FHIR primitive format/range validation (regex for
+    code/id/oid/uuid/base64/date/dateTime/instant/time, 32-bit integer
+    ranges, calendar-date validity) + structured error codes (`FS1xxx`,
+    mirroring `octofhir/fhirschema`'s `FhirSchemaErrorCode`).
+  - ☑ `reef validate <res> --profile <url>` — validate against a named
+    profile SD (resolved via `reef_canonical`).
+  - ☐ Value-set binding checks (terminology), slicing/discriminators,
+    snapshot generation from differential + base.
 - **M4 — FHIRPath completeness.** Drive `reef_fhirpath` to full spec vs `fhirpath-rs`
   conformance + `fhir-test-cases`, matching feature coverage and staying close on
   perf (parser may be rewritten — Pratt not required). Terminology fns via

@@ -58,7 +58,8 @@ pub fn main() {
     ["conformance"] -> conformance.run("../../test-cases")
     ["conformance", dir] -> conformance.run(dir)
 
-    ["validate", file] -> cmd_validate(file)
+    ["validate", file, "--profile", url] -> cmd_validate(file, Ok(url))
+    ["validate", file] -> cmd_validate(file, Error(Nil))
 
     ["fsh", ..] | ["cql", ..] | ["sof", ..] -> not_yet(argv.load().arguments)
 
@@ -125,26 +126,35 @@ fn format_value(v: FhirValue) -> String {
 
 // --- validation ---
 
-fn cmd_validate(file: String) {
+fn cmd_validate(file: String, profile: Result(String, Nil)) {
   case simplifile.read(file) {
     Error(e) -> fail("cannot read " <> file <> ": " <> string.inspect(e))
     Ok(resource_json) ->
       case resource_type_of(resource_json) {
         Error(_) -> fail("resource has no resourceType")
-        Ok(rt) -> validate_with_sd(rt, resource_json)
+        Ok(rt) -> validate_with_sd(rt, profile, resource_json)
       }
   }
 }
 
-fn validate_with_sd(resource_type: String, resource_json: String) {
+fn validate_with_sd(
+  resource_type: String,
+  profile: Result(String, Nil),
+  resource_json: String,
+) {
   let cfg = reef_canonical.default_config()
-  case sd_for_type(cfg, resource_type) {
-    Error(_) ->
-      fail(
-        "no StructureDefinition for "
+  // Validate against the named profile if given, else the core type SD.
+  let #(schema_result, missing_hint) = case profile {
+    Ok(url) -> #(sd_for_url(cfg, url), "profile " <> url <> " is not installed")
+    Error(_) -> #(
+      sd_for_type(cfg, resource_type),
+      "no StructureDefinition for "
         <> resource_type
         <> " — install the core package (e.g. `reef canonical install hl7.fhir.r4.core 4.0.1`)",
-      )
+    )
+  }
+  case schema_result {
+    Error(_) -> fail(missing_hint)
     Ok(sch) ->
       // Recurse into named complex types by resolving their SDs on demand.
       case
@@ -158,8 +168,12 @@ fn validate_with_sd(resource_type: String, resource_json: String) {
 
 /// Resolve a type name to its parsed FHIRSchema via the installed core SD.
 fn sd_for_type(cfg: Config, type_name: String) -> Result(schema.Schema, Nil) {
-  let sd_url = "http://hl7.org/fhir/StructureDefinition/" <> type_name
-  case reef_canonical.resolve(cfg, sd_url) {
+  sd_for_url(cfg, "http://hl7.org/fhir/StructureDefinition/" <> type_name)
+}
+
+/// Resolve a canonical URL to its parsed FHIRSchema.
+fn sd_for_url(cfg: Config, url: String) -> Result(schema.Schema, Nil) {
+  case reef_canonical.resolve(cfg, url) {
     Ok(resolved) ->
       case schema.parse(resolved.content) {
         Ok(sch) -> Ok(sch)
@@ -182,7 +196,9 @@ fn print_issues(issues: List(validate.Issue)) {
           validate.Violation -> "error  "
           validate.Warning -> "warning"
         }
-        io.println(sev <> "  " <> i.path <> ": " <> i.message)
+        io.println(
+          sev <> " [" <> i.code <> "]  " <> i.path <> ": " <> i.message,
+        )
       })
   }
 }
@@ -319,6 +335,8 @@ COMMANDS:
 
   validate <resource.json>  Validate a resource against its StructureDefinition
                             (resolves the core SD from installed packages)
+  validate <res.json> --profile <url>
+                            Validate against a specific profile canonical URL
   help                      Show this help
 
 ROADMAP (not implemented yet — see PLAN.md):

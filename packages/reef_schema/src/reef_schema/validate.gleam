@@ -19,6 +19,7 @@ import gleam/option.{None, Some}
 import gleam/string
 import reef_fhirpath
 import reef_fhirpath/value.{type FhirValue}
+import reef_schema/primitive
 import reef_schema/schema.{type Constraint, type Element, type Schema}
 
 pub type Severity {
@@ -26,8 +27,19 @@ pub type Severity {
   Warning
 }
 
+/// Error codes mirror octofhir/fhirschema's `FhirSchemaErrorCode` (FS1xxx).
+pub const code_unknown_element = "FS1001"
+
+pub const code_wrong_type = "FS1006"
+
+pub const code_constraint = "FS1010"
+
+pub const code_cardinality = "FS1011"
+
+pub const code_invalid_value = "FS1014"
+
 pub type Issue {
-  Issue(severity: Severity, path: String, message: String)
+  Issue(severity: Severity, code: String, path: String, message: String)
 }
 
 /// Fetches the schema for a named complex type (e.g. "HumanName"), so the
@@ -59,7 +71,14 @@ pub fn validate_with(
         check_elements(sch.type_name, sch.elements, props, resolver),
         check_constraints(sch.type_name, sch.constraints, resource),
       ])
-    _ -> [Issue(Violation, sch.type_name, "resource must be a JSON object")]
+    _ -> [
+      Issue(
+        Violation,
+        code_wrong_type,
+        sch.type_name,
+        "resource must be a JSON object",
+      ),
+    ]
   }
 }
 
@@ -74,6 +93,7 @@ fn check_resource_type(
         Ok(value.String(rt)) -> [
           Issue(
             Violation,
+            code_wrong_type,
             "resourceType",
             "resourceType is '"
               <> rt
@@ -82,7 +102,14 @@ fn check_resource_type(
               <> "'",
           ),
         ]
-        _ -> [Issue(Violation, "resourceType", "missing resourceType")]
+        _ -> [
+          Issue(
+            Violation,
+            code_cardinality,
+            "resourceType",
+            "missing resourceType",
+          ),
+        ]
       }
     _ -> []
   }
@@ -117,6 +144,7 @@ fn check_required(
           True -> [
             Issue(
               Violation,
+              code_cardinality,
               owner_path <> "." <> name,
               "missing required choice element (one of "
                 <> string.join(el.choices, ", ")
@@ -132,6 +160,7 @@ fn check_required(
           True -> [
             Issue(
               Violation,
+              code_cardinality,
               owner_path <> "." <> name,
               "missing required element '" <> name <> "'",
             ),
@@ -172,7 +201,12 @@ fn check_value(
   let path = owner_path <> "." <> key
   let cardinality = case schema.is_array(el), val {
     False, value.Array(_) -> [
-      Issue(Violation, path, "'" <> key <> "' is 0..1 but has multiple values"),
+      Issue(
+        Violation,
+        code_cardinality,
+        path,
+        "'" <> key <> "' is 0..1 but has multiple values",
+      ),
     ]
     _, _ -> []
   }
@@ -200,6 +234,7 @@ fn check_item(
         False -> [
           Issue(
             Violation,
+            code_invalid_value,
             path,
             "'" <> key <> "' does not match the fixed/pattern value",
           ),
@@ -212,7 +247,14 @@ fn check_item(
     True ->
       case item {
         value.Object(sub) -> check_elements(path, el.elements, sub, resolver)
-        _ -> [Issue(Violation, path, "'" <> key <> "' must be an object")]
+        _ -> [
+          Issue(
+            Violation,
+            code_wrong_type,
+            path,
+            "'" <> key <> "' must be an object",
+          ),
+        ]
       }
     False ->
       case el.types {
@@ -241,6 +283,7 @@ fn check_constraints(
       Ok([value.Boolean(False)]) -> [
         Issue(
           constraint_severity(c.severity),
+          code_constraint,
           path,
           "constraint " <> c.key <> " failed: " <> c.human,
         ),
@@ -265,13 +308,16 @@ fn check_type(
   resolver: Resolver,
 ) -> List(Issue) {
   let #(prims, complexes) = list.partition(types, is_primitive)
-  case list.any(prims, fn(code) { prim_match(item, code) }) {
-    True -> []
-    False ->
+  // A primitive whose JSON type matches wins; then its FHIR format/range is
+  // checked. Otherwise fall through to complex-type handling.
+  case list.find(prims, fn(code) { prim_match(item, code) }) {
+    Ok(code) -> check_format(path, item, code)
+    Error(_) ->
       case complexes {
         [] -> [
           Issue(
             Violation,
+            code_wrong_type,
             path,
             "'"
               <> key
@@ -289,6 +335,7 @@ fn check_type(
             _ -> [
               Issue(
                 Violation,
+                code_wrong_type,
                 path,
                 "'"
                   <> key
@@ -299,6 +346,15 @@ fn check_type(
             ]
           }
       }
+  }
+}
+
+/// FHIR format/range validation for a primitive whose JSON type already
+/// matched (regex, integer bounds, calendar validity).
+fn check_format(path: String, item: FhirValue, code: String) -> List(Issue) {
+  case primitive.check(item, type_leaf(code)) {
+    Ok(_) -> []
+    Error(msg) -> [Issue(Violation, code_invalid_value, path, msg)]
   }
 }
 
@@ -344,7 +400,12 @@ fn check_unknown(
     && !dict.has_key(elements, k)
   })
   |> list.map(fn(k) {
-    Issue(Warning, owner_path <> "." <> k, "unknown element '" <> k <> "'")
+    Issue(
+      Warning,
+      code_unknown_element,
+      owner_path <> "." <> k,
+      "unknown element '" <> k <> "'",
+    )
   })
 }
 
