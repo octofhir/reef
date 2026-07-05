@@ -187,7 +187,9 @@ COMMANDS:
   fhirpath <expr> <file>    Evaluate a FHIRPath expression over a FHIR JSON file
   fhirpath <expr> --data J  Evaluate over an inline JSON string
 
-  canonical install <n> [v] Download a FHIR package (version defaults to latest)
+  canonical install <n> [v] Install a FHIR package (v: exact, latest, or a
+                            semver range like ^0.4.0; defaults to latest)
+  canonical install <n> [v] --deps   Also install transitive dependencies
   download <name> [version] Alias for `canonical install`
   canonical list            List installed FHIR packages
   canonical resolve <url>   Resolve a canonical URL to its resource

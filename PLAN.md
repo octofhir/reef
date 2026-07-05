@@ -110,8 +110,12 @@ CI, `reef fhirpath '<expr>' file.json` works from the CLI.
     `reef canonical install|list|resolve` + `download`/`resolve` aliases.
   - ☐ R4B/R5 generation; JSON encoders/decoders for `reef_fhir`.
   - ☑ `install <pkg> latest` — version resolution via npm `dist-tags.latest`.
-  - ☐ Deepen `reef_canonical`: full npm + packages2 protocols, semver-range
-    resolve, SQLite index, lockfile, CAS storage.
+  - ☑ Semver-range resolution (`^1.2`, `~1.2.3`, `>=4.0.0`, `1.2.x`, `*`) via a
+    `semver` module + version-list fetch.
+  - ☑ Transitive dependency install (`install <pkg> --deps`) — reads each
+    package's `package.json` deps and installs the tree (dedup, best-effort).
+  - ☐ Deepen `reef_canonical` further: full npm-tarball + packages2 protocols,
+    lockfile, `remove`/`search` commands, SQLite index, CAS storage.
   - ☑ **`reef_ucum`** — our own UCUM engine (ideas from `octofhir/ucum-rs`).
     Gleam codegen registry from `ucum-essence.xml` (24 prefixes, 7 base, 305
     units) + parser + canonical evaluator (memoized) + commensurability +
