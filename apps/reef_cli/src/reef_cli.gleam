@@ -3,8 +3,9 @@
 //// Commands backed by the working core libraries:
 ////   parse / fhirpath          FHIRPath inspection + evaluation (reef_fhirpath)
 ////   canonical / download      FHIR package install + resolve (reef_canonical)
-//// Remaining toolkit commands (validate, fsh, cql, sof) are on the roadmap in
-//// PLAN.md and print a not-yet-implemented notice.
+////   validate                  Resource validation against a SD (reef_schema)
+//// Remaining toolkit commands (fsh, cql, sof) are on the roadmap in PLAN.md
+//// and print a not-yet-implemented notice.
 
 import argv
 import gleam/dict
@@ -294,9 +295,12 @@ COMMANDS:
   canonical list            List installed FHIR packages
   canonical resolve <url>   Resolve a canonical URL to its resource
   resolve <url>             Alias for `canonical resolve`
+
+  validate <resource.json>  Validate a resource against its StructureDefinition
+                            (resolves the core SD from installed packages)
   help                      Show this help
 
 ROADMAP (not implemented yet — see PLAN.md):
-  validate, fsh, cql, sof",
+  fsh, cql, sof",
   )
 }

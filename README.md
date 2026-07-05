@@ -26,7 +26,8 @@ reef/
 │   ├── reef_fhirpath/   # tokenizer, parser, evaluator — the FHIRPath core (lib #1)
 │   ├── reef_canonical/  # FHIR package manager — install, index, resolve
 │   ├── reef_fhir/       # generated FHIR R4 model types (inkgen Gleam backend)
-│   └── reef_ucum/       # UCUM engine — parse, canonicalize, compare, convert units
+│   ├── reef_ucum/       # UCUM engine — parse, canonicalize, compare, convert units
+│   └── reef_schema/     # resource validation against StructureDefinitions
 ├── apps/
 │   └── reef_cli/        # the `reef` binary
 ├── test-cases/          # shared FHIRPath fixtures
