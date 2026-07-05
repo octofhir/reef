@@ -12,6 +12,7 @@ import gleam/list
 import gleam/string
 import reef_ucum/parser
 import reef_ucum/registry
+import reef_ucum/special
 import reef_ucum/types.{
   type Dimension, type EvalResult, type Expr, type UcumError, EvalResult,
   Numeric, Power, Product, Quotient, Symbol, UnitNotFound,
@@ -49,6 +50,43 @@ pub fn load() -> Registry {
 pub fn analyse(reg: Registry, unit: String) -> Result(EvalResult, UcumError) {
   case parser.parse(unit) {
     Ok(expr) -> evaluate(reg, expr)
+    Error(e) -> Error(e)
+  }
+}
+
+/// How a unit maps values to/from the canonical base: a plain scale, or a
+/// special (non-ratio) function over a reference unit.
+pub type Conv {
+  Linear(factor: Float)
+  Special(fn_name: String, ref_factor: Float)
+}
+
+/// Resolve a unit for conversion — its dimension plus its value mapping. A bare
+/// special unit uses its named function; everything else is a linear scale.
+pub fn convertible(
+  reg: Registry,
+  unit: String,
+) -> Result(#(Dimension, Conv), UcumError) {
+  case dict.get(reg.units, unit) {
+    Ok(u) ->
+      case u.is_special {
+        True ->
+          case analyse(reg, special.ref_unit(u.special_fn)) {
+            Ok(r) -> Ok(#(r.dim, Special(u.special_fn, r.factor)))
+            Error(e) -> Error(e)
+          }
+        False -> linear_convertible(reg, unit)
+      }
+    Error(_) -> linear_convertible(reg, unit)
+  }
+}
+
+fn linear_convertible(
+  reg: Registry,
+  unit: String,
+) -> Result(#(Dimension, Conv), UcumError) {
+  case analyse(reg, unit) {
+    Ok(r) -> Ok(#(r.dim, Linear(r.factor)))
     Error(e) -> Error(e)
   }
 }

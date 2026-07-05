@@ -193,64 +193,62 @@ fn read_digits(s: String, pos: Int, acc: String) -> #(String, Int) {
 
 // --- recursive-descent parser ---
 
+/// `.` and `/` are the same precedence and left-associative, so `s/m.mg`
+/// parses as `((s/m).mg)`. A leading `/` is `1/…`.
 fn parse_expression(
   tokens: List(Token),
 ) -> Result(#(Expr, List(Token)), UcumError) {
   case tokens {
-    // Leading '/' → reciprocal of the following product.
     [TSlash, ..rest] ->
-      case parse_product(rest) {
-        Ok(#(p, rest2)) -> parse_quotient_tail(Quotient(Numeric(1.0), p), rest2)
+      case parse_factor(rest) {
+        Ok(#(f, rest2)) ->
+          parse_ops(Quotient(Numeric(1.0), factor_expr(f)), rest2)
         Error(e) -> Error(e)
       }
     _ ->
-      case parse_product(tokens) {
-        Ok(#(p, rest)) -> parse_quotient_tail(p, rest)
+      case parse_factor(tokens) {
+        Ok(#(f, rest)) -> parse_ops(factor_expr(f), rest)
         Error(e) -> Error(e)
       }
   }
 }
 
-fn parse_quotient_tail(
+fn parse_ops(
   left: Expr,
   tokens: List(Token),
 ) -> Result(#(Expr, List(Token)), UcumError) {
   case tokens {
-    [TSlash, ..rest] ->
-      case parse_product(rest) {
-        Ok(#(p, rest2)) -> parse_quotient_tail(Quotient(left, p), rest2)
+    [TDot, ..rest] -> combine(left, rest, multiply)
+    [TSlash, ..rest] -> combine(left, rest, Quotient)
+    // Adjacency (implicit product).
+    [TSymbol(_), ..] | [TLParen, ..] | [TNumber(_), ..] ->
+      case parse_factor(tokens) {
+        Ok(#(f, rest2)) -> parse_ops(multiply(left, factor_expr(f)), rest2)
         Error(e) -> Error(e)
       }
     _ -> Ok(#(left, tokens))
   }
 }
 
-fn parse_product(
-  tokens: List(Token),
+fn combine(
+  left: Expr,
+  rest: List(Token),
+  op: fn(Expr, Expr) -> Expr,
 ) -> Result(#(Expr, List(Token)), UcumError) {
-  case parse_factor(tokens) {
-    Ok(#(first, rest)) -> parse_product_tail([first], rest)
+  case parse_factor(rest) {
+    Ok(#(f, rest2)) -> parse_ops(op(left, factor_expr(f)), rest2)
     Error(e) -> Error(e)
   }
 }
 
-fn parse_product_tail(
-  factors: List(Factor),
-  tokens: List(Token),
-) -> Result(#(Expr, List(Token)), UcumError) {
-  case tokens {
-    [TDot, ..rest] ->
-      case parse_factor(rest) {
-        Ok(#(f, rest2)) -> parse_product_tail([f, ..factors], rest2)
-        Error(e) -> Error(e)
-      }
-    // Adjacency (implicit product) — another factor begins.
-    [TSymbol(_), ..] | [TLParen, ..] | [TNumber(_), ..] ->
-      case parse_factor(tokens) {
-        Ok(#(f, rest2)) -> parse_product_tail([f, ..factors], rest2)
-        Error(e) -> Error(e)
-      }
-    _ -> Ok(#(Product(list.reverse(factors)), tokens))
+fn multiply(a: Expr, b: Expr) -> Expr {
+  Product([Factor(a, 1), Factor(b, 1)])
+}
+
+fn factor_expr(f: Factor) -> Expr {
+  case f.exponent {
+    1 -> f.expr
+    e -> Power(f.expr, e)
   }
 }
 

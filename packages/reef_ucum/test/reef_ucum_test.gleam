@@ -50,3 +50,22 @@ pub fn validate_test() {
   reef_ucum.validate(u, "10*3/ul") |> should.be_true
   reef_ucum.validate(u, "/m") |> should.be_true
 }
+
+pub fn special_temperature_test() {
+  let u = reef_ucum.new()
+  // 0 °C -> 32 °F
+  let assert Ok(f) = reef_ucum.convert(u, 0.0, "Cel", "[degF]")
+  should.be_true(close(f, 32.0))
+  // 100 °C -> 212 °F
+  let assert Ok(f2) = reef_ucum.convert(u, 100.0, "Cel", "[degF]")
+  should.be_true(close(f2, 212.0))
+  // 37 °C -> 310.15 K
+  let assert Ok(k) = reef_ucum.convert(u, 37.0, "Cel", "K")
+  should.be_true(close(k, 310.15))
+}
+
+pub fn canonical_string_test() {
+  let u = reef_ucum.new()
+  // N = kg.m/s2 = 1000 g.m.s-2 (dimension order m, g, s).
+  reef_ucum.canonical_string(u, "N") |> should.equal(Ok("1.0e3 m.g.s-2"))
+}
