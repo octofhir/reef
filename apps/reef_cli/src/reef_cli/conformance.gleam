@@ -124,7 +124,7 @@ fn maybe_report_suite(
           _ -> Error(Nil)
         }
       })
-      |> list.take(3)
+      |> list.take(9999)
       |> list.each(println)
     }
   }
@@ -184,9 +184,9 @@ fn norm_value(v: FhirValue) -> String {
     value.String(s) -> s
     value.Integer(i) -> int.to_string(i)
     value.Decimal(f) -> norm_float(f)
-    // The suites render temporals with the FHIRPath literal prefix.
-    value.Date(s) | value.DateTime(s) -> "@" <> s
-    value.Time(s) -> "@T" <> s
+    // The suite renders temporals as raw ISO strings (Date/DateTime with no
+    // prefix; Time keeps its leading `T`, which is stored in the value).
+    value.Date(s) | value.DateTime(s) | value.Time(s) -> s
     value.Quantity(f, u) -> norm_float(f) <> " '" <> u <> "'"
     other -> string.inspect(other)
   }
