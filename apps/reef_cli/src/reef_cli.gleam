@@ -12,6 +12,7 @@ import gleam/list
 import gleam/string
 import reef_canonical
 import reef_canonical/resolver
+import reef_cli/conformance
 import reef_fhirpath
 import reef_fhirpath/json
 import reef_fhirpath/value.{type FhirValue}
@@ -34,6 +35,10 @@ pub fn main() {
     ["canonical", "list"] -> cmd_list()
     ["canonical", "resolve", url] -> cmd_resolve(url)
     ["resolve", url] -> cmd_resolve(url)
+
+    // FHIRPath conformance runner (dev tool)
+    ["conformance"] -> conformance.run("../../test-cases")
+    ["conformance", dir] -> conformance.run(dir)
 
     ["validate", ..] | ["fsh", ..] | ["cql", ..] | ["sof", ..] ->
       not_yet(argv.load().arguments)

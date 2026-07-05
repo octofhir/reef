@@ -45,6 +45,10 @@ run *ARGS:
 # Full CI gate
 ci: format-check check test build
 
+# Run the FHIRPath conformance suite (test-cases/) and print a pass-rate
+conformance:
+    cd apps/reef_cli && gleam run -- conformance
+
 # Remove all build artifacts
 clean:
     #!/usr/bin/env bash
