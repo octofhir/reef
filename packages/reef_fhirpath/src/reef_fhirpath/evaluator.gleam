@@ -7,6 +7,7 @@ import gleam/result
 import gleam/string
 import reef_fhirpath/ast
 import reef_fhirpath/context.{type EvaluationContext}
+import reef_fhirpath/datetime.{type Temporal}
 import reef_fhirpath/error.{type EvaluationError}
 import reef_fhirpath/indexing
 import reef_fhirpath/navigation
@@ -560,6 +561,20 @@ fn call_function(
     "trace", [_name] -> Ok(focus)
     "trace", [_name, _projection] -> Ok(focus)
 
+    // --- date/time component functions ---
+    "yearOf", [] -> temporal_component(focus, fn(t) { t.year })
+    "monthOf", [] -> temporal_component(focus, fn(t) { t.month })
+    "dayOf", [] -> temporal_component(focus, fn(t) { t.day })
+    "hourOf", [] -> temporal_component(focus, fn(t) { t.hour })
+    "minuteOf", [] -> temporal_component(focus, fn(t) { t.minute })
+    "secondOf", [] -> temporal_component(focus, fn(t) { t.second })
+    "millisecondOf", [] -> temporal_component(focus, fn(t) { t.millisecond })
+    "timezoneOffsetOf", [] -> temporal_component(focus, fn(t) { t.tz_minutes })
+
+    // --- tree navigation ---
+    "children", [] -> Ok(children_of(focus))
+    "descendants", [] -> Ok(descendants_of(focus))
+
     // --- type operators in function form: x.is(Type) / x.as(Type) ---
     "is", [type_expr] ->
       type_fn(focus, type_expr, fn(matches, _v) { [value.Boolean(matches)] })
@@ -1038,6 +1053,55 @@ fn type_name_of(expr: ast.Expression) -> String {
     ast.Identifier(n) -> n
     ast.PathExpression(base, n) -> type_name_of(base) <> "." <> n
     _ -> ""
+  }
+}
+
+// --- date/time components ---
+
+/// Extract an integer component from each temporal item in the focus; items
+/// that are not temporal, or lack the component, are dropped.
+fn temporal_component(
+  focus: Collection,
+  get: fn(Temporal) -> option.Option(Int),
+) -> EvaluatorResult {
+  Ok(
+    list.filter_map(focus, fn(v) {
+      case datetime.parse(v) {
+        Ok(t) -> option.to_result(get(t) |> option.map(value.Integer), Nil)
+        Error(_) -> Error(Nil)
+      }
+    }),
+  )
+}
+
+// --- tree navigation ---
+
+/// Immediate child nodes of every focus item (object property values and array
+/// elements, flattened).
+fn children_of(focus: Collection) -> Collection {
+  list.flat_map(focus, node_children)
+}
+
+fn node_children(v: FhirValue) -> Collection {
+  case v {
+    value.Object(props) -> list.flat_map(dict.values(props), spread_value)
+    value.Array(items) -> items
+    _ -> []
+  }
+}
+
+fn spread_value(v: FhirValue) -> Collection {
+  case v {
+    value.Array(items) -> items
+    other -> [other]
+  }
+}
+
+fn descendants_of(focus: Collection) -> Collection {
+  let ch = children_of(focus)
+  case ch {
+    [] -> []
+    _ -> list.append(ch, descendants_of(ch))
   }
 }
 
