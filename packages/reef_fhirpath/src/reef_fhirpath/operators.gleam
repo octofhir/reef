@@ -16,6 +16,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/order.{type Order, Eq, Gt, Lt}
 import gleam/string
+import reef_fhirpath/datetime
 import reef_fhirpath/error.{type EvaluationError}
 import reef_fhirpath/value.{type Collection, type FhirValue}
 
@@ -276,9 +277,15 @@ fn comparison(
 ) -> Result(Collection, EvaluationError) {
   case as_singleton(left), as_singleton(right) {
     Ok(Some(lv)), Ok(Some(rv)) ->
-      case compare_values(lv, rv) {
-        Ok(ord) -> Ok([value.Boolean(order_matches(ord, op))])
-        Error(e) -> Error(e)
+      // Temporal values compare with precision semantics (indeterminate -> empty).
+      case datetime.compare(lv, rv) {
+        Ok(Some(ord)) -> Ok([value.Boolean(order_matches(ord, op))])
+        Ok(None) -> Ok([])
+        Error(_) ->
+          case compare_values(lv, rv) {
+            Ok(ord) -> Ok([value.Boolean(order_matches(ord, op))])
+            Error(e) -> Error(e)
+          }
       }
     Ok(_), Ok(_) -> Ok([])
     Error(e), _ -> Error(e)
@@ -350,16 +357,24 @@ fn equality(
   case left, right {
     [], _ -> Ok([])
     _, [] -> Ok([])
-    _, _ -> {
-      let equal = collections_equal(left, right)
-      Ok([
-        value.Boolean(case want_equal {
-          True -> equal
-          False -> !equal
-        }),
-      ])
-    }
+    // Two temporal singletons use precision semantics: an indeterminate
+    // comparison (different precision, overlapping) yields empty.
+    [lv], [rv] ->
+      case datetime.compare(lv, rv) {
+        Ok(Some(Eq)) -> Ok([value.Boolean(want_equal)])
+        Ok(Some(_)) -> Ok([value.Boolean(!want_equal)])
+        Ok(None) -> Ok([])
+        Error(_) -> Ok([bool_result(values_equal(lv, rv), want_equal)])
+      }
+    _, _ -> Ok([bool_result(collections_equal(left, right), want_equal)])
   }
+}
+
+fn bool_result(equal: Bool, want_equal: Bool) -> FhirValue {
+  value.Boolean(case want_equal {
+    True -> equal
+    False -> !equal
+  })
 }
 
 fn collections_equal(a: Collection, b: Collection) -> Bool {
