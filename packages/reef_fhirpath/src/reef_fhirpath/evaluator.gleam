@@ -509,6 +509,17 @@ fn call_function(
     // --- current date/time + type filtering ---
     "today", [] -> Ok([value.Date(ffi_today())])
     "now", [] -> Ok([value.DateTime(ffi_now())])
+    "timeOfDay", [] -> Ok([value.Time(time_of_day())])
+
+    // --- FHIR primitive accessors ---
+    // In reef, a FHIR primitive is stored as its scalar value directly, so
+    // getValue() is the identity and hasValue() tests for a single primitive.
+    "getValue", [] -> Ok(focus)
+    "hasValue", [] ->
+      case focus {
+        [single] -> Ok([value.Boolean(is_primitive(single))])
+        _ -> Ok([value.Boolean(False)])
+      }
     "ofType", [type_expr] -> {
       let wanted = type_name_of(type_expr)
       Ok(list.filter(focus, fn(v) { type_matches(wanted, v) }))
@@ -827,6 +838,33 @@ fn project_all(
       Error(e) -> Error(e)
     }
   })
+}
+
+/// True for a scalar FHIR primitive (not an object, array, or empty).
+fn is_primitive(v: FhirValue) -> Bool {
+  case v {
+    value.Object(_) | value.Array(_) | value.Empty -> False
+    _ -> True
+  }
+}
+
+/// Current wall-clock time as a FHIRPath Time string, derived from `now()`
+/// by dropping the date and timezone.
+fn time_of_day() -> String {
+  let now = ffi_now()
+  case string.split(now, "T") {
+    [_date, rest] ->
+      // strip a trailing timezone (Z or +/-hh:mm)
+      case string.split_once(rest, "+") {
+        Ok(#(t, _)) -> t
+        Error(_) ->
+          case string.split_once(rest, "Z") {
+            Ok(#(t, _)) -> t
+            Error(_) -> rest
+          }
+      }
+    _ -> now
+  }
 }
 
 /// `coalesce(a, b, ...)`: return the first argument that evaluates to a
