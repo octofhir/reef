@@ -49,6 +49,10 @@ ci: format-check check test build
 conformance:
     cd apps/reef_cli && gleam run -- conformance
 
+# Run the UCUM conformance suite (official UcumFunctionalTests.xml)
+ucum-conformance:
+    cd packages/reef_ucum && gleam run -m ucum_conformance
+
 # Remove all build artifacts
 clean:
     #!/usr/bin/env bash
