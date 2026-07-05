@@ -36,6 +36,8 @@ pub fn parse(input: String) -> Result(Expr, UcumError) {
       let normalized = string.replace(input, "µ", "u")
       case tokenize(normalized, 0, []) {
         Error(e) -> Error(e)
+        // A bare annotation (`{e}`) tokenizes to nothing and means unity.
+        Ok([]) -> Ok(Numeric(1.0))
         Ok(tokens) -> {
           let tokens = list.reverse(tokens)
           case parse_expression(tokens) {
@@ -220,12 +222,8 @@ fn parse_ops(
   case tokens {
     [TDot, ..rest] -> combine(left, rest, multiply)
     [TSlash, ..rest] -> combine(left, rest, Quotient)
-    // Adjacency (implicit product).
-    [TSymbol(_), ..] | [TLParen, ..] | [TNumber(_), ..] ->
-      case parse_factor(tokens) {
-        Ok(#(f, rest2)) -> parse_ops(multiply(left, factor_expr(f)), rest2)
-        Error(e) -> Error(e)
-      }
+    // No implicit adjacency: UCUM requires an explicit `.` or `/` between
+    // factors, so `12h` (number then unit) is invalid.
     _ -> Ok(#(left, tokens))
   }
 }
