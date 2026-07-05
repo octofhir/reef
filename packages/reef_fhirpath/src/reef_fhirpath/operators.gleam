@@ -19,6 +19,7 @@ import gleam/string
 import reef_fhirpath/datetime
 import reef_fhirpath/error.{type EvaluationError}
 import reef_fhirpath/value.{type Collection, type FhirValue}
+import reef_ucum as ucum
 
 /// Apply a binary operator (identified by the evaluator's op tag) to two
 /// already-evaluated operand collections.
@@ -390,12 +391,24 @@ fn quantity_compare(
   bu: String,
 ) -> Option(Order) {
   case unit_seconds(au), unit_seconds(bu) {
+    // Calendar durations (day/week/…) compare via seconds.
     Ok(sa), Ok(sb) -> Some(float.compare(av *. sa, bv *. sb))
     _, _ ->
       case normalize_unit(au) == normalize_unit(bu) {
         True -> Some(float.compare(av, bv))
-        False -> None
+        // Otherwise defer to the UCUM engine for real unit conversion.
+        False -> ucum_compare(av, au, bv, bu)
       }
+  }
+}
+
+/// Compare two quantities by converting the first into the second's unit with
+/// the UCUM engine. Incommensurable/unknown units -> indeterminate (empty).
+fn ucum_compare(av: Float, au: String, bv: Float, bu: String) -> Option(Order) {
+  let u = ucum.new()
+  case ucum.convert(u, av, au, bu) {
+    Ok(a_in_b) -> Some(float.compare(a_in_b, bv))
+    Error(_) -> None
   }
 }
 

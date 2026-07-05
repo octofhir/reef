@@ -6,6 +6,7 @@ licences = ["Apache-2.0"]
 [dependencies]
 gleam_stdlib = ">= 0.34.0 and < 2.0.0"
 gleam_json = ">= 3.0.0 and < 4.0.0"
+reef_ucum = { path = "../reef_ucum" }
 
 [dev-dependencies]
 gleeunit = ">= 1.0.0 and < 2.0.0"
