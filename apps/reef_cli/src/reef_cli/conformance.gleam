@@ -130,7 +130,7 @@ fn maybe_report_suite(
           _ -> Error(Nil)
         }
       })
-      |> list.take(9999)
+      |> list.take(3)
       |> list.each(println)
     }
   }
