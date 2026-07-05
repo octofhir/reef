@@ -26,8 +26,26 @@ pub type Registry {
   )
 }
 
-/// Build the registry index (once per top-level call).
+@external(erlang, "ucum_ffi", "cache_get")
+fn cache_get() -> Result(Registry, Nil)
+
+@external(erlang, "ucum_ffi", "cache_put")
+fn cache_put(reg: Registry) -> Nil
+
+/// Build (and cache) the registry index. First call builds the dictionaries;
+/// subsequent calls return the cached registry in O(1).
 pub fn load() -> Registry {
+  case cache_get() {
+    Ok(reg) -> reg
+    Error(_) -> {
+      let reg = build()
+      cache_put(reg)
+      reg
+    }
+  }
+}
+
+fn build() -> Registry {
   let units =
     registry.units()
     |> list.map(fn(u) { #(u.code, u) })
