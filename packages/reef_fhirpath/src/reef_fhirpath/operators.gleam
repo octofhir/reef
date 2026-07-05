@@ -166,17 +166,43 @@ fn arith_values(
   rv: FhirValue,
   op: String,
 ) -> Result(Collection, EvaluationError) {
-  case lv, rv, op {
-    value.String(a), value.String(b), "add" -> Ok([value.String(a <> b)])
-    _, _, _ ->
-      case to_num(lv), to_num(rv) {
-        Ok(a), Ok(b) -> numeric(a, b, op)
-        _, _ ->
-          Error(error.type_error(
-            "Arithmetic requires numeric operands",
-            "binary operation",
-          ))
+  case lv {
+    // Temporal +/- a duration quantity.
+    value.Date(_) | value.DateTime(_) | value.Time(_) ->
+      case rv, op {
+        value.Quantity(amt, unit), "add" -> temporal_arith(lv, amt, unit)
+        value.Quantity(amt, unit), "subtract" ->
+          temporal_arith(lv, 0.0 -. amt, unit)
+        _, _ -> arith_error()
       }
+    _ ->
+      case lv, rv, op {
+        value.String(a), value.String(b), "add" -> Ok([value.String(a <> b)])
+        _, _, _ ->
+          case to_num(lv), to_num(rv) {
+            Ok(a), Ok(b) -> numeric(a, b, op)
+            _, _ -> arith_error()
+          }
+      }
+  }
+}
+
+fn arith_error() -> Result(Collection, EvaluationError) {
+  Error(error.type_error(
+    "Arithmetic requires numeric operands",
+    "binary operation",
+  ))
+}
+
+/// Temporal +/- duration: empty when the unit is not a duration.
+fn temporal_arith(
+  lv: FhirValue,
+  amount: Float,
+  unit: String,
+) -> Result(Collection, EvaluationError) {
+  case datetime.add_duration(lv, amount, unit) {
+    Ok(result) -> Ok([result])
+    Error(_) -> Ok([])
   }
 }
 
