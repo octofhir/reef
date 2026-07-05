@@ -53,7 +53,8 @@ pub fn get_property(
   object: FhirValue,
   property: String,
 ) -> Result(Collection, EvaluationError) {
-  case object {
+  // Navigate through any declared-type tag to the structural value.
+  case value.untag(object) {
     value.Object(properties) -> get_object_property(properties, property)
     value.Array(items) -> get_array_property(items, property)
     _ -> Ok([])

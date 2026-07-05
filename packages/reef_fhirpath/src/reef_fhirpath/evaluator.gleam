@@ -368,13 +368,18 @@ fn evaluate_unary_op(
 // once per focus item (with $this bound to the item).
 fn call_function(
   name: String,
-  focus: Collection,
+  focus_raw: Collection,
   args: List(ast.Expression),
   context: EvaluationContext,
 ) -> EvaluatorResult {
   // FHIRPath treats a `.value` navigation that hit nothing as an empty focus;
   // strip the sentinel Empty so `{}.exists()` etc. behave.
-  let focus = list.filter(focus, fn(v) { v != value.Empty })
+  let tagged = list.filter(focus_raw, fn(v) { v != value.Empty })
+  // Most functions consume the structural value, so realise model-typed
+  // primitives (a FHIR date/decimal stored as a String) up front. The
+  // type-reflection functions (is/as/ofType/type) instead read the tag from
+  // `tagged` below.
+  let focus = list.map(tagged, value.materialize)
   case name, args {
     "empty", [] -> Ok([value.Boolean(focus == [])])
     "exists", [] -> Ok([value.Boolean(focus != [])])
@@ -549,44 +554,46 @@ fn call_function(
     "ofType", [type_expr] -> {
       let wanted = type_name_of(type_expr)
       let model = context.get_model(context)
-      Ok(list.filter(focus, fn(v) { type_matches(wanted, v, model) }))
+      Ok(list.filter(tagged, fn(v) { type_matches(wanted, v, model) }))
     }
 
     // --- reflection + sorting ---
-    "type", [] -> Ok(list.map(focus, type_info))
+    "type", [] -> Ok(list.map(tagged, type_info))
     "sort", [] -> Ok(list.sort(focus, fhir_compare))
     "sort", [key] -> sort_by(focus, key, context)
 
     // --- collection functions ---
+    // rhs is materialised to match `focus` so equality-based set operations
+    // don't treat a model-tagged value as distinct from its plain form.
     "combine", [other] ->
-      case evaluate(other, context) {
+      case eval_materialized(other, context) {
         Ok(rhs) -> Ok(list.append(focus, rhs))
         Error(e) -> Error(e)
       }
     "union", [other] ->
-      case evaluate(other, context) {
+      case eval_materialized(other, context) {
         Ok(rhs) -> Ok(distinct(list.append(focus, rhs)))
         Error(e) -> Error(e)
       }
     "intersect", [other] ->
-      case evaluate(other, context) {
+      case eval_materialized(other, context) {
         Ok(rhs) ->
           Ok(distinct(list.filter(focus, fn(x) { list.contains(rhs, x) })))
         Error(e) -> Error(e)
       }
     "exclude", [other] ->
-      case evaluate(other, context) {
+      case eval_materialized(other, context) {
         Ok(rhs) -> Ok(list.filter(focus, fn(x) { !list.contains(rhs, x) }))
         Error(e) -> Error(e)
       }
     "subsetOf", [other] ->
-      case evaluate(other, context) {
+      case eval_materialized(other, context) {
         Ok(rhs) ->
           Ok([value.Boolean(list.all(focus, fn(x) { list.contains(rhs, x) }))])
         Error(e) -> Error(e)
       }
     "supersetOf", [other] ->
-      case evaluate(other, context) {
+      case eval_materialized(other, context) {
         Ok(rhs) ->
           Ok([value.Boolean(list.all(rhs, fn(x) { list.contains(focus, x) }))])
         Error(e) -> Error(e)
@@ -691,11 +698,11 @@ fn call_function(
 
     // --- type operators in function form: x.is(Type) / x.as(Type) ---
     "is", [type_expr] ->
-      type_fn(focus, type_expr, context, fn(matches, _v) {
+      type_fn(tagged, type_expr, context, fn(matches, _v) {
         [value.Boolean(matches)]
       })
     "as", [type_expr] ->
-      type_fn(focus, type_expr, context, fn(matches, v) {
+      type_fn(tagged, type_expr, context, fn(matches, v) {
         case matches {
           True -> [v]
           False -> []
@@ -893,6 +900,19 @@ fn time_of_day() -> String {
           }
       }
     _ -> now
+  }
+}
+
+/// Evaluate an expression and realise model-typed primitives in the result,
+/// so equality-based set operations compare it consistently with a
+/// materialised focus.
+fn eval_materialized(
+  expr: ast.Expression,
+  context: EvaluationContext,
+) -> EvaluatorResult {
+  case evaluate(expr, context) {
+    Ok(collection) -> Ok(list.map(collection, value.materialize))
+    Error(e) -> Error(e)
   }
 }
 

@@ -14,9 +14,12 @@ import gleam/json
 import gleam/list
 import gleam/option.{type Option}
 import gleam/string
+import reef_canonical/config
 import reef_fhirpath
 import reef_fhirpath/json as fjson
+import reef_fhirpath/model.{type ModelProvider}
 import reef_fhirpath/value.{type FhirValue}
+import reef_schema/model_provider
 import simplifile
 
 pub type TestCase {
@@ -52,9 +55,11 @@ pub fn run(dir: String) -> Nil {
         |> list.filter(fn(f) { string.ends_with(f, ".json") })
         |> list.sort(string.compare)
 
+      let provider = load_provider()
+
       let total =
         list.fold(suites, Tally(0, 0, 0), fn(acc, suite) {
-          let t = run_suite(dir, suite)
+          let t = run_suite(dir, suite, provider)
           Tally(acc.pass + t.pass, acc.fail + t.fail, acc.skip + t.skip)
         })
 
@@ -74,7 +79,7 @@ pub fn run(dir: String) -> Nil {
   }
 }
 
-fn run_suite(dir: String, suite: String) -> Tally {
+fn run_suite(dir: String, suite: String, provider: ModelProvider) -> Tally {
   let path = dir <> "/" <> suite
   case simplifile.read(path) {
     Error(_) -> Tally(0, 0, 0)
@@ -85,7 +90,8 @@ fn run_suite(dir: String, suite: String) -> Tally {
           Tally(0, 0, 0)
         }
         Ok(tests) -> {
-          let results = list.map(tests, fn(tc) { #(tc, run_case(dir, tc)) })
+          let results =
+            list.map(tests, fn(tc) { #(tc, run_case(dir, tc, provider)) })
           let tally =
             list.fold(results, Tally(0, 0, 0), fn(acc, r) {
               case r.1 {
@@ -130,7 +136,7 @@ fn maybe_report_suite(
   }
 }
 
-fn run_case(dir: String, tc: TestCase) -> Outcome {
+fn run_case(dir: String, tc: TestCase, provider: ModelProvider) -> Outcome {
   case tc.has_complex_expected {
     True -> Skip
     False -> {
@@ -138,7 +144,10 @@ fn run_case(dir: String, tc: TestCase) -> Outcome {
         option.Some(v) -> v
         option.None -> load_input(dir, tc.inputfile)
       }
-      case reef_fhirpath.evaluate(tc.expression, resource), tc.expect_error {
+      case
+        reef_fhirpath.evaluate_with_model(tc.expression, resource, provider),
+        tc.expect_error
+      {
         Error(_), True -> Pass
         Ok(_), True -> Fail("expected an error")
         Error(e), False -> Fail("eval error: " <> truncate(string.inspect(e)))
@@ -160,6 +169,37 @@ fn run_case(dir: String, tc: TestCase) -> Outcome {
   }
 }
 
+/// Build a FHIR R4 model provider from the installed core package, so
+/// evaluation carries declared types. Falls back to the empty provider when
+/// the package is not present.
+fn load_provider() -> ModelProvider {
+  let dir = sd_package_dir()
+  case simplifile.read_directory(dir) {
+    Error(_) -> model.empty()
+    Ok(entries) -> {
+      let sds =
+        entries
+        |> list.filter(fn(f) { string.starts_with(f, "StructureDefinition-") })
+        |> list.filter_map(fn(f) {
+          case simplifile.read(dir <> "/" <> f) {
+            Ok(text) -> fjson.parse(text)
+            Error(_) -> Error("read")
+          }
+        })
+      println(
+        "conformance: loaded "
+        <> int.to_string(list.length(sds))
+        <> " StructureDefinitions for model provider",
+      )
+      model_provider.build(sds)
+    }
+  }
+}
+
+fn sd_package_dir() -> String {
+  config.default_cache_dir() <> "/hl7.fhir.r4.core#4.0.1/package"
+}
+
 fn load_input(dir: String, inputfile: Option(String)) -> FhirValue {
   case inputfile {
     option.None -> value.Empty
@@ -178,7 +218,7 @@ fn load_input(dir: String, inputfile: Option(String)) -> FhirValue {
 // --- normalisation ---
 
 fn norm_value(v: FhirValue) -> String {
-  case v {
+  case value.materialize(v) {
     value.Boolean(True) -> "true"
     value.Boolean(False) -> "false"
     value.String(s) -> s
