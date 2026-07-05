@@ -44,6 +44,9 @@ fn tokenize_helper(
     "\n" -> tokenize_helper(input, pos + 1, line + 1, 1, acc)
     "\r" -> tokenize_helper(input, pos + 1, line, col, acc)
 
+    // Date/DateTime/Time literals: @2015-01-01, @2015-01-01T10:00:00Z, @T14:30
+    "@" -> tokenize_datetime(input, pos, line, col, acc)
+
     // Single character tokens
     "+" -> {
       let tok =
@@ -266,6 +269,59 @@ fn read_string_content(input: String, pos: Int, acc: String) -> #(String, Int) {
   }
 }
 
+/// Tokenize a `@`-prefixed date, dateTime or time literal. `start_pos` points
+/// at the `@`. The value is stored without the `@` (and, for a time, without
+/// the leading `T`), matching how FHIRPath renders these.
+fn tokenize_datetime(
+  input: String,
+  start_pos: Int,
+  line: Int,
+  col: Int,
+  acc: List(TokenWithPosition),
+) -> Result(List(TokenWithPosition), TokenizeError) {
+  let #(raw, end_pos) = read_datetime(input, start_pos + 1, "")
+  let tok = case string.starts_with(raw, "T") {
+    True -> token.Time(string.drop_start(raw, 1))
+    False ->
+      case string.contains(raw, "T") {
+        True -> token.DateTime(raw)
+        False -> token.Date(raw)
+      }
+  }
+  tokenize_helper(input, end_pos, line, col + { end_pos - start_pos }, [
+    token.TokenWithPosition(tok, token.TokenPosition(line, col, start_pos)),
+    ..acc
+  ])
+}
+
+/// Read the run of date/time characters. A `.` is only consumed as fractional
+/// seconds when followed by a digit, so `@2015-01-01.method()` stops at the dot.
+fn read_datetime(input: String, pos: Int, acc: String) -> #(String, Int) {
+  let char = string.slice(input, pos, 1)
+  case char {
+    "" -> #(acc, pos)
+    "." ->
+      case is_digit(string.slice(input, pos + 1, 1)) {
+        True -> read_datetime(input, pos + 1, acc <> ".")
+        False -> #(acc, pos)
+      }
+    _ ->
+      case is_datetime_char(char) {
+        True -> read_datetime(input, pos + 1, acc <> char)
+        False -> #(acc, pos)
+      }
+  }
+}
+
+fn is_datetime_char(char: String) -> Bool {
+  is_digit(char)
+  || char == "-"
+  || char == ":"
+  || char == "T"
+  || char == "+"
+  || char == "Z"
+}
+
 fn tokenize_number(
   input: String,
   start_pos: Int,
@@ -275,8 +331,14 @@ fn tokenize_number(
 ) -> Result(List(TokenWithPosition), TokenizeError) {
   let #(digits, pos_after_digits) = read_digits(input, start_pos)
 
-  case string.slice(input, pos_after_digits, 1) {
-    "." -> {
+  // A `.` is only a decimal point when followed by a digit; otherwise it is a
+  // path/method separator (e.g. `1.toString()`), so the number is an integer.
+  let dot_is_decimal =
+    string.slice(input, pos_after_digits, 1) == "."
+    && is_digit(string.slice(input, pos_after_digits + 1, 1))
+
+  case dot_is_decimal {
+    True -> {
       let #(decimal_digits, final_pos) =
         read_digits(input, pos_after_digits + 1)
       let full_number = digits <> "." <> decimal_digits
@@ -303,7 +365,7 @@ fn tokenize_number(
           ))
       }
     }
-    _ -> {
+    False -> {
       case int.parse(digits) {
         Ok(value) -> {
           let tok =
