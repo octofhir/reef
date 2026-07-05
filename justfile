@@ -53,6 +53,10 @@ conformance:
 ucum-conformance:
     cd packages/reef_ucum && gleam run -m ucum_conformance
 
+# Micro-benchmark the UCUM engine (parse / analyse / convert throughput)
+ucum-bench:
+    cd packages/reef_ucum && gleam run -m ucum_bench
+
 # Remove all build artifacts
 clean:
     #!/usr/bin/env bash
