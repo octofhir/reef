@@ -1,11 +1,8 @@
 import gleam/float
 import gleam/int
 import gleam/list
-import gleam/result
 import gleam/string
-import reef_fhirpath/token.{
-  type Token, type TokenPosition, type TokenWithPosition,
-}
+import reef_fhirpath/token.{type TokenPosition, type TokenWithPosition}
 
 pub type TokenizeError {
   UnexpectedCharacter(char: String, position: TokenPosition)
@@ -14,20 +11,32 @@ pub type TokenizeError {
   InvalidDate(text: String, position: TokenPosition)
 }
 
+/// Opaque grapheme array (an Erlang tuple) giving O(1) positional access.
+type Chars
+
+@external(erlang, "fhirpath_ffi", "chars")
+fn to_chars(input: String) -> Chars
+
+@external(erlang, "fhirpath_ffi", "char_at")
+fn char_at(chars: Chars, index: Int) -> String
+
+@external(erlang, "fhirpath_ffi", "chars_slice")
+fn chars_slice(chars: Chars, start: Int, len: Int) -> String
+
 pub fn tokenize(
   input: String,
 ) -> Result(List(TokenWithPosition), TokenizeError) {
-  tokenize_helper(input, 0, 1, 1, [])
+  tokenize_helper(to_chars(input), 0, 1, 1, [])
 }
 
 fn tokenize_helper(
-  input: String,
+  input: Chars,
   pos: Int,
   line: Int,
   col: Int,
   acc: List(TokenWithPosition),
 ) -> Result(List(TokenWithPosition), TokenizeError) {
-  case string.slice(input, pos, 1) {
+  case char_at(input, pos) {
     "" ->
       Ok(
         list.reverse([
@@ -84,7 +93,7 @@ fn tokenize_helper(
       tokenize_helper(input, pos + 1, line, col + 1, [tok, ..acc])
     }
     "/" ->
-      case string.slice(input, pos + 1, 1) {
+      case char_at(input, pos + 1) {
         // `//` line comment — skip to end of line.
         "/" -> skip_line_comment(input, pos + 2, line, col, acc)
         // `/* … */` block comment.
@@ -112,7 +121,7 @@ fn tokenize_helper(
       tokenize_helper(input, pos + 1, line, col + 1, [tok, ..acc])
     }
     "<" -> {
-      case string.slice(input, pos + 1, 1) {
+      case char_at(input, pos + 1) {
         "=" -> {
           let tok =
             token.TokenWithPosition(
@@ -132,7 +141,7 @@ fn tokenize_helper(
       }
     }
     ">" -> {
-      case string.slice(input, pos + 1, 1) {
+      case char_at(input, pos + 1) {
         "=" -> {
           let tok =
             token.TokenWithPosition(
@@ -152,7 +161,7 @@ fn tokenize_helper(
       }
     }
     "!" -> {
-      case string.slice(input, pos + 1, 1) {
+      case char_at(input, pos + 1) {
         "=" -> {
           let tok =
             token.TokenWithPosition(
@@ -297,14 +306,14 @@ fn tokenize_helper(
 }
 
 fn tokenize_string(
-  input: String,
+  input: Chars,
   start_pos: Int,
   line: Int,
   col: Int,
   acc: List(TokenWithPosition),
 ) -> Result(List(TokenWithPosition), TokenizeError) {
   let #(content, end_pos) = read_string_content(input, start_pos + 1, "")
-  case string.slice(input, end_pos, 1) {
+  case char_at(input, end_pos) {
     "'" -> {
       let tok =
         token.TokenWithPosition(
@@ -323,11 +332,11 @@ fn tokenize_string(
   }
 }
 
-fn read_string_content(input: String, pos: Int, acc: String) -> #(String, Int) {
-  case string.slice(input, pos, 1) {
+fn read_string_content(input: Chars, pos: Int, acc: String) -> #(String, Int) {
+  case char_at(input, pos) {
     "'" -> #(acc, pos)
     "\\" -> {
-      case string.slice(input, pos + 1, 1) {
+      case char_at(input, pos + 1) {
         "'" -> read_string_content(input, pos + 2, acc <> "'")
         "\"" -> read_string_content(input, pos + 2, acc <> "\"")
         "`" -> read_string_content(input, pos + 2, acc <> "`")
@@ -338,7 +347,7 @@ fn read_string_content(input: String, pos: Int, acc: String) -> #(String, Int) {
         "r" -> read_string_content(input, pos + 2, acc <> "\r")
         "f" -> read_string_content(input, pos + 2, acc <> "\u{000C}")
         "u" -> {
-          let hex = string.slice(input, pos + 2, 4)
+          let hex = chars_slice(input, pos + 2, 4)
           read_string_content(input, pos + 6, acc <> unicode_escape(hex))
         }
         char -> read_string_content(input, pos + 2, acc <> char)
@@ -351,13 +360,13 @@ fn read_string_content(input: String, pos: Int, acc: String) -> #(String, Int) {
 
 /// Skip a `//` line comment up to (not including) the newline.
 fn skip_line_comment(
-  input: String,
+  input: Chars,
   pos: Int,
   line: Int,
   col: Int,
   acc: List(TokenWithPosition),
 ) -> Result(List(TokenWithPosition), TokenizeError) {
-  case string.slice(input, pos, 1) {
+  case char_at(input, pos) {
     "" -> tokenize_helper(input, pos, line, col, acc)
     "\n" -> tokenize_helper(input, pos, line, col, acc)
     _ -> skip_line_comment(input, pos + 1, line, col, acc)
@@ -366,16 +375,16 @@ fn skip_line_comment(
 
 /// Skip a `/* … */` block comment, tracking newlines.
 fn skip_block_comment(
-  input: String,
+  input: Chars,
   pos: Int,
   line: Int,
   col: Int,
   acc: List(TokenWithPosition),
 ) -> Result(List(TokenWithPosition), TokenizeError) {
-  case string.slice(input, pos, 1) {
+  case char_at(input, pos) {
     "" -> tokenize_helper(input, pos, line, col, acc)
     "*" ->
-      case string.slice(input, pos + 1, 1) {
+      case char_at(input, pos + 1) {
         "/" -> tokenize_helper(input, pos + 2, line, col + 2, acc)
         _ -> skip_block_comment(input, pos + 1, line, col + 1, acc)
       }
@@ -388,7 +397,7 @@ fn skip_block_comment(
 /// at the `@`. The value is stored without the `@` (and, for a time, without
 /// the leading `T`), matching how FHIRPath renders these.
 fn tokenize_datetime(
-  input: String,
+  input: Chars,
   start_pos: Int,
   line: Int,
   col: Int,
@@ -411,12 +420,12 @@ fn tokenize_datetime(
 
 /// Read the run of date/time characters. A `.` is only consumed as fractional
 /// seconds when followed by a digit, so `@2015-01-01.method()` stops at the dot.
-fn read_datetime(input: String, pos: Int, acc: String) -> #(String, Int) {
-  let char = string.slice(input, pos, 1)
+fn read_datetime(input: Chars, pos: Int, acc: String) -> #(String, Int) {
+  let char = char_at(input, pos)
   case char {
     "" -> #(acc, pos)
     "." ->
-      case is_digit(string.slice(input, pos + 1, 1)) {
+      case is_digit(char_at(input, pos + 1)) {
         True -> read_datetime(input, pos + 1, acc <> ".")
         False -> #(acc, pos)
       }
@@ -441,8 +450,8 @@ fn unicode_escape(hex: String) -> String {
   }
 }
 
-fn read_until_backtick(input: String, pos: Int, acc: String) -> #(String, Int) {
-  case string.slice(input, pos, 1) {
+fn read_until_backtick(input: Chars, pos: Int, acc: String) -> #(String, Int) {
+  case char_at(input, pos) {
     "" -> #(acc, pos)
     "`" -> #(acc, pos + 1)
     char -> read_until_backtick(input, pos + 1, acc <> char)
@@ -463,7 +472,7 @@ fn is_datetime_char(char: String) -> Bool {
 }
 
 fn tokenize_number(
-  input: String,
+  input: Chars,
   start_pos: Int,
   line: Int,
   col: Int,
@@ -474,8 +483,8 @@ fn tokenize_number(
   // A `.` is only a decimal point when followed by a digit; otherwise it is a
   // path/method separator (e.g. `1.toString()`), so the number is an integer.
   let dot_is_decimal =
-    string.slice(input, pos_after_digits, 1) == "."
-    && is_digit(string.slice(input, pos_after_digits + 1, 1))
+    char_at(input, pos_after_digits) == "."
+    && is_digit(char_at(input, pos_after_digits + 1))
 
   case dot_is_decimal {
     True -> {
@@ -528,12 +537,12 @@ fn tokenize_number(
   }
 }
 
-fn read_digits(input: String, start_pos: Int) -> #(String, Int) {
+fn read_digits(input: Chars, start_pos: Int) -> #(String, Int) {
   read_while(input, start_pos, is_digit)
 }
 
 fn tokenize_identifier(
-  input: String,
+  input: Chars,
   start_pos: Int,
   line: Int,
   col: Int,
@@ -571,7 +580,7 @@ fn tokenize_identifier(
 }
 
 fn read_while(
-  input: String,
+  input: Chars,
   start_pos: Int,
   predicate: fn(String) -> Bool,
 ) -> #(String, Int) {
@@ -579,13 +588,13 @@ fn read_while(
 }
 
 fn read_while_helper(
-  input: String,
+  input: Chars,
   pos: Int,
   start_pos: Int,
   predicate: fn(String) -> Bool,
   acc: String,
 ) -> #(String, Int) {
-  case string.slice(input, pos, 1) {
+  case char_at(input, pos) {
     char -> {
       case char == "" {
         True -> #(acc, pos)

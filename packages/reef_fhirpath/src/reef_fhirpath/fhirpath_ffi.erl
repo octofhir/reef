@@ -12,8 +12,36 @@
     today/0,
     now/0,
     encode/2,
-    decode/2
+    decode/2,
+    now_us/0,
+    chars/1,
+    char_at/2,
+    chars_len/1,
+    chars_slice/3
 ]).
+
+%% Monotonic microsecond clock for benchmarks.
+now_us() -> erlang:monotonic_time(microsecond).
+
+%% Grapheme access backed by an Erlang tuple, so the tokenizer indexes by
+%% position in O(1) via element/2 instead of walking the UTF-8 binary each
+%% peek (which made tokenisation super-linear in the expression length).
+chars(Str) ->
+    list_to_tuple([unicode:characters_to_binary([G]) || G <- string:to_graphemes(Str)]).
+
+char_at(T, I) when I >= 0, I < tuple_size(T) -> element(I + 1, T);
+char_at(_, _) -> <<"">>.
+
+chars_len(T) -> tuple_size(T).
+
+chars_slice(T, Start, Len) ->
+    Size = tuple_size(T),
+    From = max(0, Start),
+    To = min(Size, Start + Len),
+    case To > From of
+        true -> list_to_binary([element(I + 1, T) || I <- lists:seq(From, To - 1)]);
+        false -> <<"">>
+    end.
 
 %% encode(String, Encoding) -> {ok, Binary} | {error, nil}
 encode(Bin, <<"base64">>) -> {ok, base64:encode(Bin)};
