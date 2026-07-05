@@ -148,8 +148,11 @@ CI, `reef fhirpath '<expr>' file.json` works from the CLI.
     mirroring `octofhir/fhirschema`'s `FhirSchemaErrorCode`).
   - ☑ `reef validate <res> --profile <url>` — validate against a named
     profile SD (resolved via `reef_canonical`).
+  - ☑ Primitive-extension siblings (`_field`): must reference a primitive
+    sibling, mirror its array-ness, each entry a FHIR Element object
+    (`id`/`extension` only, non-empty per ele-1). Codes FS1001/1003/1004/1006.
   - ☐ Value-set binding checks (terminology), slicing/discriminators,
-    snapshot generation from differential + base.
+    reference-type validation, snapshot generation from differential + base.
 - **M4 — FHIRPath completeness.** Drive `reef_fhirpath` to full spec vs `fhirpath-rs`
   conformance + `fhir-test-cases`, matching feature coverage and staying close on
   perf (parser may be rewritten — Pratt not required). Terminology fns via

@@ -14,6 +14,7 @@
 //// required to be JSON objects.
 
 import gleam/dict.{type Dict}
+import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
@@ -29,6 +30,10 @@ pub type Severity {
 
 /// Error codes mirror octofhir/fhirschema's `FhirSchemaErrorCode` (FS1xxx).
 pub const code_unknown_element = "FS1001"
+
+pub const code_expected_array = "FS1003"
+
+pub const code_unexpected_array = "FS1004"
 
 pub const code_wrong_type = "FS1006"
 
@@ -125,8 +130,130 @@ fn check_elements(
   list.flatten([
     check_required(owner_path, elements, props),
     check_present(owner_path, elements, props, resolver),
+    check_underscore(owner_path, elements, props),
     check_unknown(owner_path, elements, props),
   ])
+}
+
+/// Validate primitive-extension siblings (`_field`): they must reference a
+/// primitive sibling element, mirror its array-ness, and each entry must be a
+/// FHIR Element object (`id`/`extension` only, non-empty per ele-1).
+fn check_underscore(
+  owner_path: String,
+  elements: Dict(String, Element),
+  props: Dict(String, FhirValue),
+) -> List(Issue) {
+  dict.to_list(props)
+  |> list.filter(fn(pair) { string.starts_with(pair.0, "_") })
+  |> list.flat_map(fn(pair) {
+    let #(key, val) = pair
+    let sibling = string.drop_start(key, 1)
+    let path = owner_path <> "._" <> sibling
+    case dict.get(elements, sibling) {
+      Error(_) -> [
+        Issue(
+          Violation,
+          code_unknown_element,
+          path,
+          "primitive extension '" <> key <> "' has no matching sibling element",
+        ),
+      ]
+      Ok(el) ->
+        case is_primitive_element(el) {
+          False -> [
+            Issue(
+              Violation,
+              code_wrong_type,
+              path,
+              "primitive extension '"
+                <> key
+                <> "' is only valid on primitive elements",
+            ),
+          ]
+          True -> check_underscore_shape(path, key, el, val)
+        }
+    }
+  })
+}
+
+fn check_underscore_shape(
+  path: String,
+  key: String,
+  el: Element,
+  val: FhirValue,
+) -> List(Issue) {
+  case schema.is_array(el), val {
+    True, value.Array(items) ->
+      list.index_map(items, fn(item, i) { #(item, i) })
+      |> list.flat_map(fn(pair) {
+        let #(item, i) = pair
+        case item {
+          value.Null -> []
+          _ ->
+            check_element_object(path <> "[" <> int.to_string(i) <> "]", item)
+        }
+      })
+    True, _ -> [
+      Issue(
+        Violation,
+        code_expected_array,
+        path,
+        key <> " must be an array (sibling primitive is repeating)",
+      ),
+    ]
+    False, value.Array(_) -> [
+      Issue(
+        Violation,
+        code_unexpected_array,
+        path,
+        key <> " must be an Element object, not an array (sibling is scalar)",
+      ),
+    ]
+    False, _ -> check_element_object(path, val)
+  }
+}
+
+/// A FHIR Element subpart: an object with only `id`/`extension`, non-empty.
+fn check_element_object(path: String, v: FhirValue) -> List(Issue) {
+  case v {
+    value.Object(obj) ->
+      case dict.size(obj) {
+        0 -> [
+          Issue(
+            Violation,
+            code_constraint,
+            path,
+            "constraint ele-1 failed: Element subpart must have content (id or extension)",
+          ),
+        ]
+        _ ->
+          dict.keys(obj)
+          |> list.filter(fn(k) { k != "id" && k != "extension" })
+          |> list.map(fn(k) {
+            Issue(
+              Violation,
+              code_unknown_element,
+              path,
+              "unknown key '" <> k <> "' in Element (allowed: id, extension)",
+            )
+          })
+      }
+    _ -> [
+      Issue(
+        Violation,
+        code_wrong_type,
+        path,
+        "Element subpart must be an object with id/extension",
+      ),
+    ]
+  }
+}
+
+fn is_primitive_element(el: Element) -> Bool {
+  case el.types {
+    [] -> False
+    types -> list.all(types, is_primitive)
+  }
 }
 
 fn check_required(

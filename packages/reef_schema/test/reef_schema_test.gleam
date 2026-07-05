@@ -273,3 +273,48 @@ pub fn wrong_type_has_code_test() {
   let assert [issue] = prim_errors(r)
   issue.code |> should.equal(validate.code_wrong_type)
 }
+
+// --- primitive-extension (_field) siblings ---
+
+pub fn valid_primitive_extension_test() {
+  let r =
+    "{\"resourceType\":\"Obs\",\"when\":\"2024-01-01\",\"_when\":{\"id\":\"x1\"}}"
+  prim_errors(r) |> should.equal([])
+}
+
+pub fn underscore_no_sibling_test() {
+  let r = "{\"resourceType\":\"Obs\",\"_nope\":{\"id\":\"x\"}}"
+  let assert [issue] = prim_errors(r)
+  issue.code |> should.equal(validate.code_unknown_element)
+  issue.path |> should.equal("Obs._nope")
+}
+
+pub fn underscore_not_object_test() {
+  let r =
+    "{\"resourceType\":\"Obs\",\"when\":\"2024-01-01\",\"_when\":\"oops\"}"
+  let assert [issue] = prim_errors(r)
+  issue.code |> should.equal(validate.code_wrong_type)
+  issue.path |> should.equal("Obs._when")
+}
+
+pub fn underscore_empty_object_ele1_test() {
+  let r = "{\"resourceType\":\"Obs\",\"when\":\"2024-01-01\",\"_when\":{}}"
+  let assert [issue] = prim_errors(r)
+  issue.code |> should.equal(validate.code_constraint)
+}
+
+pub fn underscore_unknown_key_test() {
+  let r =
+    "{\"resourceType\":\"Obs\",\"when\":\"2024-01-01\",\"_when\":{\"bogus\":1}}"
+  let assert [issue] = prim_errors(r)
+  issue.code |> should.equal(validate.code_unknown_element)
+  issue.path |> should.equal("Obs._when")
+}
+
+pub fn underscore_unexpected_array_test() {
+  // when is scalar (0..1), so _when must be an object not an array
+  let r =
+    "{\"resourceType\":\"Obs\",\"when\":\"2024-01-01\",\"_when\":[{\"id\":\"x\"}]}"
+  let assert [issue] = prim_errors(r)
+  issue.code |> should.equal(validate.code_unexpected_array)
+}
