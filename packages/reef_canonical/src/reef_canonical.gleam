@@ -1,14 +1,15 @@
 //// reef_canonical — FHIR package manager.
 ////
 //// Public API for installing FHIR packages from a registry and resolving
-//// canonical URLs against what is installed. A Gleam port of
-//// octofhir/canonical-manager; the MVP covers download → extract → index →
-//// resolve. SQLite indexing, content-addressable storage, lockfiles and
-//// multi-protocol registries are planned for later milestones.
+//// canonical URLs against what is installed. Ideas from
+//// octofhir/canonical-manager. Covers download → extract → index → resolve,
+//// semver-range version resolution, and transitive dependency install.
+//// SQLite indexing, content-addressable storage and lockfiles are future work.
 
 import gleam/int
 import gleam/list
 import gleam/result
+import gleam/set.{type Set}
 import reef_canonical/archive
 import reef_canonical/config.{type Config}
 import reef_canonical/index.{type IndexEntry}
@@ -65,6 +66,75 @@ pub fn install(
     |> result.map_error(StoreFailed),
   )
   Ok(InstallReport(name, version, list.length(indexed)))
+}
+
+/// One installed package in a dependency-tree install.
+pub type Installed {
+  Installed(name: String, version: String, resource_count: Int)
+}
+
+pub type TreeReport {
+  TreeReport(installed: List(Installed), failed: List(String))
+}
+
+/// Install a package and, transitively, all its declared dependencies. Packages
+/// already visited (by name) are installed once. Best-effort: a dependency that
+/// fails to install is recorded in `failed` and does not abort the rest.
+pub fn install_tree(
+  cfg: Config,
+  name: String,
+  version_spec: String,
+) -> TreeReport {
+  install_worklist(cfg, [#(name, version_spec)], set.new(), TreeReport([], []))
+}
+
+fn install_worklist(
+  cfg: Config,
+  worklist: List(#(String, String)),
+  visited: Set(String),
+  acc: TreeReport,
+) -> TreeReport {
+  case worklist {
+    [] -> TreeReport(list.reverse(acc.installed), list.reverse(acc.failed))
+    [#(name, spec), ..rest] ->
+      case set.contains(visited, name) {
+        True -> install_worklist(cfg, rest, visited, acc)
+        False -> {
+          let visited = set.insert(visited, name)
+          case install_spec(cfg, name, spec) {
+            Ok(report) -> {
+              let deps = store.dependencies(cfg, name, report.version)
+              install_worklist(
+                cfg,
+                list.append(rest, deps),
+                visited,
+                TreeReport(
+                  [
+                    Installed(
+                      report.name,
+                      report.version,
+                      report.resource_count,
+                    ),
+                    ..acc.installed
+                  ],
+                  acc.failed,
+                ),
+              )
+            }
+            Error(e) ->
+              install_worklist(
+                cfg,
+                rest,
+                visited,
+                TreeReport(acc.installed, [
+                  name <> "@" <> spec <> ": " <> install_error_to_string(e),
+                  ..acc.failed
+                ]),
+              )
+          }
+        }
+      }
+  }
 }
 
 /// Resolve a canonical URL against installed packages.

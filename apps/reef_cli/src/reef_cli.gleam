@@ -7,6 +7,7 @@
 //// PLAN.md and print a not-yet-implemented notice.
 
 import argv
+import gleam/int
 import gleam/io
 import gleam/list
 import gleam/string
@@ -28,6 +29,9 @@ pub fn main() {
     ["fhirpath", expr, file] -> eval_file(expr, file)
 
     // FHIR package management (reef_canonical)
+    ["canonical", "install", name, version, "--deps"] ->
+      cmd_install_tree(name, version)
+    ["canonical", "install", name, "--deps"] -> cmd_install_tree(name, "latest")
     ["canonical", "install", name, version] -> cmd_install(name, version)
     ["canonical", "install", name] -> cmd_install(name, "latest")
     ["download", name, version] -> cmd_install(name, version)
@@ -113,6 +117,30 @@ fn cmd_install(name: String, version_spec: String) {
     Ok(report) ->
       io.println("Installed " <> reef_canonical.report_to_string(report))
     Error(e) -> fail(reef_canonical.install_error_to_string(e))
+  }
+}
+
+fn cmd_install_tree(name: String, version_spec: String) {
+  let cfg = reef_canonical.default_config()
+  io.println("Installing " <> name <> "@" <> version_spec <> " with deps …")
+  let report = reef_canonical.install_tree(cfg, name, version_spec)
+  list.each(report.installed, fn(i) {
+    io.println(
+      "  installed "
+      <> i.name
+      <> "@"
+      <> i.version
+      <> " ("
+      <> int.to_string(i.resource_count)
+      <> " resources)",
+    )
+  })
+  case report.failed {
+    [] -> io.println("Done.")
+    failures -> {
+      io.println("Failed:")
+      list.each(failures, fn(f) { io.println("  " <> f) })
+    }
   }
 }
 

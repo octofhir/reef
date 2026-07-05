@@ -24,11 +24,11 @@ pub type RegistryError {
   MetadataError(name: String, reason: String)
 }
 
-/// Resolve a version spec to a concrete version. `"latest"` or `""` queries the
-/// registry's npm metadata for the `dist-tags.latest`; any other value is taken
-/// as an explicit version (a wrong one surfaces as a 404 at download time).
-///
-/// MVP: only `latest` and exact versions — semver ranges are not resolved yet.
+/// Resolve a version spec to a concrete version:
+/// - `"latest"`/`""` -> the registry's `dist-tags.latest`
+/// - a semver range (`^1.2`, `~1.2.3`, `>=4.0.0`, `1.2.x`, `*`) -> the highest
+///   published version that satisfies it
+/// - anything else -> taken as an exact version (a wrong one 404s at download).
 pub fn resolve_version(
   cfg: Config,
   name: String,

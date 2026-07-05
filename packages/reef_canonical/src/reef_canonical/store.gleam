@@ -2,6 +2,7 @@
 //// and build a canonical index for each installed package.
 
 import gleam/bit_array
+import gleam/dict
 import gleam/dynamic/decode
 import gleam/json
 import gleam/list
@@ -15,6 +16,38 @@ import simplifile
 
 pub type StoreError {
   WriteError(path: String, reason: String)
+}
+
+/// Read an installed package's declared dependencies (name -> version) from its
+/// `package/package.json`. Returns an empty list if there are none or the
+/// manifest is unreadable.
+pub fn dependencies(
+  cfg: Config,
+  name: String,
+  version: String,
+) -> List(#(String, String)) {
+  let path = config.package_content_dir(cfg, name, version) <> "/package.json"
+  case simplifile.read(path) {
+    Ok(text) ->
+      case json.parse(text, dependencies_decoder()) {
+        Ok(deps) -> deps
+        Error(_) -> []
+      }
+    Error(_) -> []
+  }
+}
+
+fn dependencies_decoder() -> decode.Decoder(List(#(String, String))) {
+  use deps <- decode.optional_field(
+    "dependencies",
+    [],
+    decode.dict(decode.string, decode.string) |> decode.map(dict_to_list),
+  )
+  decode.success(deps)
+}
+
+fn dict_to_list(d: dict.Dict(String, String)) -> List(#(String, String)) {
+  dict.to_list(d)
 }
 
 /// Write every extracted entry to disk under the package directory, then build
