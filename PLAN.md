@@ -153,8 +153,14 @@ CI, `reef fhirpath '<expr>' file.json` works from the CLI.
     (`id`/`extension` only, non-empty per ele-1). Codes FS1001/1003/1004/1006.
   - ☑ Reference structural validation — a `Reference`-typed element must be an
     object with at least one of `reference`/`identifier`/`display`.
-  - ☐ Value-set binding checks (terminology), slicing/discriminators,
-    snapshot generation from differential + base.
+  - ☑ Slicing — the converter groups `sliceName` members (by element `id`) into
+    a `Slicing` per array element, assembling each slice's discriminator match
+    pattern (`value`/`pattern` discriminators) from descendant fixed/pattern
+    values. The validator classifies items, enforces closed/openAtEnd rules and
+    per-slice cardinality (FS1007/1008/1009). Undecidable slices are skipped to
+    avoid false positives.
+  - ☐ Value-set binding checks (terminology), snapshot generation from
+    differential + base, `exists`/`type`/`profile` discriminators.
 - **M4 — FHIRPath completeness.** Drive `reef_fhirpath` to full spec vs `fhirpath-rs`
   conformance + `fhir-test-cases`, matching feature coverage and staying close on
   perf (parser may be rewritten — Pratt not required). Terminology fns via

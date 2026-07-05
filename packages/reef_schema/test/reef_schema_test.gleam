@@ -356,3 +356,56 @@ pub fn reference_not_object_test() {
   let assert [issue] = ref_errors(r)
   issue.code |> should.equal(validate.code_wrong_type)
 }
+
+// --- slicing ---
+// Obs.extension sliced (closed) by url: slice `foo` (1..1, url=http://foo)
+// and slice `bar` (0..1, url=http://bar).
+const sliced_sd = "{
+  \"resourceType\": \"StructureDefinition\",
+  \"type\": \"Obs\",
+  \"kind\": \"resource\",
+  \"url\": \"http://example.org/Obs\",
+  \"snapshot\": { \"element\": [
+    { \"id\": \"Obs\", \"path\": \"Obs\", \"min\": 0, \"max\": \"*\" },
+    { \"id\": \"Obs.extension\", \"path\": \"Obs.extension\", \"min\": 0, \"max\": \"*\", \"type\": [{\"code\":\"Extension\"}],
+      \"slicing\": { \"rules\": \"closed\", \"discriminator\": [{\"type\":\"value\",\"path\":\"url\"}] } },
+    { \"id\": \"Obs.extension:foo\", \"path\": \"Obs.extension\", \"sliceName\": \"foo\", \"min\": 1, \"max\": \"1\", \"type\": [{\"code\":\"Extension\"}] },
+    { \"id\": \"Obs.extension:foo.url\", \"path\": \"Obs.extension.url\", \"min\": 1, \"max\": \"1\", \"fixedUri\": \"http://foo\" },
+    { \"id\": \"Obs.extension:bar\", \"path\": \"Obs.extension\", \"sliceName\": \"bar\", \"min\": 0, \"max\": \"1\", \"type\": [{\"code\":\"Extension\"}] },
+    { \"id\": \"Obs.extension:bar.url\", \"path\": \"Obs.extension.url\", \"min\": 1, \"max\": \"1\", \"fixedUri\": \"http://bar\" }
+  ] }
+}"
+
+fn sliced_errors(json: String) -> List(validate.Issue) {
+  let assert Ok(sch) = schema.parse(sliced_sd)
+  let assert Ok(resource) = fjson.parse(json)
+  filter_errors(validate.validate(sch, resource))
+}
+
+pub fn slicing_valid_test() {
+  let r =
+    "{\"resourceType\":\"Obs\",\"extension\":[{\"url\":\"http://foo\",\"valueString\":\"x\"},{\"url\":\"http://bar\"}]}"
+  sliced_errors(r) |> should.equal([])
+}
+
+pub fn slicing_min_cardinality_test() {
+  // foo is 1..1 but absent
+  let r = "{\"resourceType\":\"Obs\",\"extension\":[{\"url\":\"http://bar\"}]}"
+  let assert [issue] = sliced_errors(r)
+  issue.code |> should.equal(validate.code_slice_cardinality)
+}
+
+pub fn slicing_closed_unmatched_test() {
+  let r =
+    "{\"resourceType\":\"Obs\",\"extension\":[{\"url\":\"http://foo\"},{\"url\":\"http://other\"}]}"
+  let assert [issue] = sliced_errors(r)
+  issue.code |> should.equal(validate.code_slicing_unmatched)
+  issue.path |> should.equal("Obs.extension[1]")
+}
+
+pub fn slicing_max_cardinality_test() {
+  let r =
+    "{\"resourceType\":\"Obs\",\"extension\":[{\"url\":\"http://foo\"},{\"url\":\"http://foo\"}]}"
+  let assert [issue] = sliced_errors(r)
+  issue.code |> should.equal(validate.code_slice_cardinality)
+}

@@ -37,6 +37,23 @@ pub type Constraint {
   Constraint(key: String, expression: String, human: String, severity: String)
 }
 
+/// A single named slice of an array element. `match` is the discriminator
+/// pattern an item must partial-match to belong to this slice (None = it could
+/// not be derived, so the slice is not used for classification).
+pub type Slice {
+  Slice(
+    name: String,
+    min: Int,
+    max: Cardinality,
+    match_pattern: Option(FhirValue),
+  )
+}
+
+/// Slicing on an array element: how to partition its items into named slices.
+pub type Slicing {
+  Slicing(rules: String, slices: List(Slice))
+}
+
 /// One node of the schema tree.
 pub type Element {
   Element(
@@ -52,6 +69,8 @@ pub type Element {
     /// Nested (BackboneElement) children, keyed by field name.
     elements: Dict(String, Element),
     constraints: List(Constraint),
+    /// Slicing definition when this array element is sliced.
+    slicing: Option(Slicing),
   )
 }
 
@@ -78,6 +97,7 @@ pub fn empty_element() -> Element {
     pattern: None,
     elements: dict.new(),
     constraints: [],
+    slicing: None,
   )
 }
 
@@ -153,6 +173,10 @@ fn snapshot_elements(props: Dict(String, FhirValue)) -> List(FhirValue) {
 type Raw {
   Raw(
     path: String,
+    id: String,
+    slice_name: Option(String),
+    discriminators: List(#(String, String)),
+    rules: Option(String),
     min: Int,
     max: Cardinality,
     types: List(String),
@@ -172,7 +196,12 @@ fn build_tree(
   let root_constraints =
     list.filter(raws, fn(r) { r.path == type_name })
     |> list.flat_map(fn(r) { r.constraints })
-  let body = list.filter(raws, fn(r) { r.path != type_name })
+  // Slice-qualified elements (id contains ":") are handled by the slicing
+  // pass, not inserted as plain tree fields.
+  let body =
+    list.filter(raws, fn(r) {
+      r.path != type_name && !string.contains(r.id, ":")
+    })
   let tree =
     list.fold(body, dict.new(), fn(acc, r) {
       list.fold(entries_for(type_name, r), acc, fn(tree, entry) {
@@ -180,7 +209,143 @@ fn build_tree(
         insert_path(tree, segs, el)
       })
     })
+  let tree = attach_slicings(type_name, tree, raws)
   #(tree, root_constraints)
+}
+
+/// Attach a `Slicing` to every array element that declares one, assembling each
+/// slice's discriminator match pattern from its descendant fixed/pattern values.
+fn attach_slicings(
+  type_name: String,
+  tree: Dict(String, Element),
+  raws: List(Raw),
+) -> Dict(String, Element) {
+  let headers = list.filter(raws, fn(r) { r.rules != None })
+  list.fold(headers, tree, fn(acc, header) {
+    let slices = build_slices(header, raws)
+    case slices {
+      [] -> acc
+      _ -> {
+        let slicing =
+          Slicing(rules: option.unwrap(header.rules, "open"), slices: slices)
+        let segs = path_segments(type_name, header.path)
+        update_slicing(acc, segs, slicing)
+      }
+    }
+  })
+}
+
+fn build_slices(header: Raw, raws: List(Raw)) -> List(Slice) {
+  // Slice members: same path, id is `<header.id>:<name>` (no further dots).
+  list.filter_map(raws, fn(r) {
+    case r.slice_name, r.path == header.path {
+      Some(name), True ->
+        case r.id == header.id <> ":" <> name {
+          True ->
+            Ok(Slice(
+              name: name,
+              min: r.min,
+              max: r.max,
+              match_pattern: slice_pattern(r, header.discriminators, raws),
+            ))
+          False -> Error(Nil)
+        }
+      _, _ -> Error(Nil)
+    }
+  })
+}
+
+/// Assemble the discriminator match pattern for a slice member: for each
+/// discriminator path, find the descendant element carrying a fixed/pattern
+/// value and nest it under that path. Returns None when nothing is derivable.
+fn slice_pattern(
+  member: Raw,
+  discriminators: List(#(String, String)),
+  raws: List(Raw),
+) -> Option(FhirValue) {
+  let pairs =
+    list.filter_map(discriminators, fn(d) {
+      let #(_type, dpath) = d
+      case discriminator_value(member, dpath, raws) {
+        Some(v) -> Ok(#(dpath, v))
+        None -> Error(Nil)
+      }
+    })
+  case pairs {
+    [] -> None
+    _ ->
+      Some(
+        value.Object(
+          list.fold(pairs, dict.new(), fn(obj, pair) {
+            let #(dpath, v) = pair
+            nest_value(obj, string.split(dpath, "."), v)
+          }),
+        ),
+      )
+  }
+}
+
+/// The fixed/pattern value at `dpath` under a slice member (or the member's own
+/// pattern when dpath is `$this`).
+fn discriminator_value(
+  member: Raw,
+  dpath: String,
+  raws: List(Raw),
+) -> Option(FhirValue) {
+  case dpath {
+    "$this" -> option.map(member.pattern, fn(p) { p.value })
+    _ -> {
+      let target_id = member.id <> "." <> dpath
+      case list.find(raws, fn(r) { r.id == target_id }) {
+        Ok(r) -> option.map(r.pattern, fn(p) { p.value })
+        Error(_) -> None
+      }
+    }
+  }
+}
+
+fn nest_value(
+  obj: Dict(String, FhirValue),
+  path: List(String),
+  v: FhirValue,
+) -> Dict(String, FhirValue) {
+  case path {
+    [] -> obj
+    [key] -> dict.insert(obj, key, v)
+    [key, ..rest] -> {
+      let inner = case dict.get(obj, key) {
+        Ok(value.Object(o)) -> o
+        _ -> dict.new()
+      }
+      dict.insert(obj, key, value.Object(nest_value(inner, rest, v)))
+    }
+  }
+}
+
+/// Set the slicing on the tree node at `segs`.
+fn update_slicing(
+  tree: Dict(String, Element),
+  segs: List(String),
+  slicing: Slicing,
+) -> Dict(String, Element) {
+  case segs {
+    [] -> tree
+    [seg] ->
+      case dict.get(tree, seg) {
+        Ok(el) -> dict.insert(tree, seg, Element(..el, slicing: Some(slicing)))
+        Error(_) -> tree
+      }
+    [seg, ..rest] ->
+      case dict.get(tree, seg) {
+        Ok(el) ->
+          dict.insert(
+            tree,
+            seg,
+            Element(..el, elements: update_slicing(el.elements, rest, slicing)),
+          )
+        Error(_) -> tree
+      }
+  }
 }
 
 /// The tree entries an element produces: usually one, but a choice element
@@ -221,6 +386,7 @@ fn element_of(r: Raw) -> Element {
     pattern: r.pattern,
     elements: dict.new(),
     constraints: r.constraints,
+    slicing: None,
   )
 }
 
@@ -277,8 +443,14 @@ fn parse_raw(v: FhirValue) -> Result(Raw, Nil) {
           let pattern = parse_pattern(props)
           let constraints = parse_constraints(props)
           let is_choice = string.ends_with(path, "[x]") || multi_typed(types)
+          let id = get_string(props, "id") |> option.from_result
+          let #(rules, discriminators) = parse_slicing_header(props)
           Ok(Raw(
             path: path,
+            id: option.unwrap(id, path),
+            slice_name: get_string(props, "sliceName") |> option.from_result,
+            discriminators: discriminators,
+            rules: rules,
             min: min,
             max: max,
             types: types,
@@ -290,6 +462,38 @@ fn parse_raw(v: FhirValue) -> Result(Raw, Nil) {
         }
       }
     _ -> Error(Nil)
+  }
+}
+
+/// Parse an element's `slicing` header into (rules, discriminators). Returns
+/// `None` rules when the element declares no slicing.
+fn parse_slicing_header(
+  props: Dict(String, FhirValue),
+) -> #(Option(String), List(#(String, String))) {
+  case get_object(props, "slicing") {
+    Error(_) -> #(None, [])
+    Ok(sl) -> {
+      let rules = get_string(sl, "rules") |> option.from_result
+      let discriminators = case get_array(sl, "discriminator") {
+        Error(_) -> []
+        Ok(items) ->
+          list.filter_map(items, fn(d) {
+            case d {
+              value.Object(dp) ->
+                case get_string(dp, "type"), get_string(dp, "path") {
+                  Ok(t), Ok(p) -> Ok(#(t, p))
+                  _, _ -> Error(Nil)
+                }
+              _ -> Error(Nil)
+            }
+          })
+      }
+      // Only treat as slicing when rules are present (a real slicing header).
+      case rules {
+        None -> #(None, [])
+        Some(_) -> #(rules, discriminators)
+      }
+    }
   }
 }
 

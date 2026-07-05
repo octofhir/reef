@@ -21,7 +21,9 @@ import gleam/string
 import reef_fhirpath
 import reef_fhirpath/value.{type FhirValue}
 import reef_schema/primitive
-import reef_schema/schema.{type Constraint, type Element, type Schema}
+import reef_schema/schema.{
+  type Constraint, type Element, type Schema, type Slice, type Slicing, Bounded,
+}
 
 pub type Severity {
   Violation
@@ -36,6 +38,12 @@ pub const code_expected_array = "FS1003"
 pub const code_unexpected_array = "FS1004"
 
 pub const code_wrong_type = "FS1006"
+
+pub const code_slicing_unmatched = "FS1007"
+
+pub const code_slicing_ambiguous = "FS1008"
+
+pub const code_slice_cardinality = "FS1009"
 
 pub const code_constraint = "FS1010"
 
@@ -341,10 +349,174 @@ fn check_value(
     value.Array(xs) -> xs
     single -> [single]
   }
+  let slicing = case el.slicing, val {
+    Some(sl), value.Array(xs) -> check_slicing(path, sl, xs)
+    _, _ -> []
+  }
   list.flatten([
     cardinality,
+    slicing,
     list.flat_map(items, fn(item) { check_item(path, key, el, item, resolver) }),
   ])
+}
+
+/// Classify each array item into its slice, enforce the slicing rules
+/// (closed/openAtEnd) and per-slice cardinality. Only slices with a derived
+/// discriminator pattern participate — undecidable slices are skipped.
+fn check_slicing(
+  path: String,
+  slicing: Slicing,
+  items: List(FhirValue),
+) -> List(Issue) {
+  let slices =
+    list.filter(slicing.slices, fn(s) {
+      case s.match_pattern {
+        Some(_) -> True
+        None -> False
+      }
+    })
+  case slices {
+    [] -> []
+    _ -> {
+      let init = SliceState(counts: dict.new(), last_matched: -1, issues: [])
+      let state =
+        index_fold(items, init, fn(st, item, i) {
+          classify_item(path, slices, slicing.rules, st, item, i)
+        })
+      let card = slice_cardinality(path, slices, state.counts)
+      list.append(list.reverse(state.issues), card)
+    }
+  }
+}
+
+type SliceState {
+  SliceState(counts: Dict(String, Int), last_matched: Int, issues: List(Issue))
+}
+
+fn classify_item(
+  path: String,
+  slices: List(Slice),
+  rules: String,
+  st: SliceState,
+  item: FhirValue,
+  i: Int,
+) -> SliceState {
+  let item_path = path <> "[" <> int.to_string(i) <> "]"
+  let matched =
+    list.filter_map(slices, fn(s) {
+      case s.match_pattern {
+        Some(p) ->
+          case subsumes(p, item) {
+            True -> Ok(s.name)
+            False -> Error(Nil)
+          }
+        None -> Error(Nil)
+      }
+    })
+  case matched {
+    [name] ->
+      SliceState(
+        ..st,
+        counts: dict.insert(
+          st.counts,
+          name,
+          1 + result_unwrap(dict.get(st.counts, name), 0),
+        ),
+        last_matched: i,
+      )
+    [] ->
+      case rules {
+        "closed" ->
+          SliceState(..st, issues: [
+            Issue(
+              Violation,
+              code_slicing_unmatched,
+              item_path,
+              "item does not match any defined slice (closed slicing)",
+            ),
+            ..st.issues
+          ])
+        "openAtEnd" ->
+          case st.last_matched >= 0 && i < st.last_matched {
+            True ->
+              SliceState(..st, issues: [
+                Issue(
+                  Violation,
+                  code_slicing_unmatched,
+                  item_path,
+                  "unmatched item appears before matched items (openAtEnd)",
+                ),
+                ..st.issues
+              ])
+            False -> st
+          }
+        _ -> st
+      }
+    many ->
+      SliceState(..st, issues: [
+        Issue(
+          Violation,
+          code_slicing_ambiguous,
+          item_path,
+          "item matches multiple slices: " <> string.join(many, ", "),
+        ),
+        ..st.issues
+      ])
+  }
+}
+
+fn slice_cardinality(
+  path: String,
+  slices: List(Slice),
+  counts: Dict(String, Int),
+) -> List(Issue) {
+  list.flat_map(slices, fn(s) {
+    let count = result_unwrap(dict.get(counts, s.name), 0)
+    let min_issue = case count < s.min {
+      True -> [
+        Issue(
+          Violation,
+          code_slice_cardinality,
+          path,
+          "slice '"
+            <> s.name
+            <> "' requires minimum "
+            <> int.to_string(s.min)
+            <> " items, found "
+            <> int.to_string(count),
+        ),
+      ]
+      False -> []
+    }
+    let max_issue = case s.max {
+      Bounded(m) if count > m -> [
+        Issue(
+          Violation,
+          code_slice_cardinality,
+          path,
+          "slice '"
+            <> s.name
+            <> "' allows maximum "
+            <> int.to_string(m)
+            <> " items, found "
+            <> int.to_string(count),
+        ),
+      ]
+      _ -> []
+    }
+    list.append(min_issue, max_issue)
+  })
+}
+
+fn result_unwrap(r: Result(Int, Nil), default: Int) -> Int {
+  case r {
+    Ok(x) -> x
+    Error(_) -> default
+  }
+}
+
+fn index_fold(items: List(a), init: b, f: fn(b, a, Int) -> b) -> b {
+  list.index_fold(items, init, fn(acc, item, i) { f(acc, item, i) })
 }
 
 fn check_item(
