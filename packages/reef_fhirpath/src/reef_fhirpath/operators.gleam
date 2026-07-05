@@ -305,26 +305,23 @@ fn compare_values(
   case to_num(a), to_num(b) {
     Ok(na), Ok(nb) -> Ok(float.compare(to_float(na), to_float(nb)))
     _, _ ->
-      case a, b {
-        value.String(x), value.String(y) -> Ok(string_compare(x, y))
-        // Dates/times are ISO 8601 — lexicographic order matches chronological
-        // order at equal precision.
+      // Strings and ISO 8601 date/times compare lexicographically (which matches
+      // chronological order at equal precision), and a FHIR primitive stored as
+      // a String compares against a Date/DateTime the same way.
+      case comparable_string(a), comparable_string(b) {
+        Ok(x), Ok(y) -> Ok(string_compare(x, y))
         _, _ ->
-          case temporal_string(a), temporal_string(b) {
-            Ok(x), Ok(y) -> Ok(string_compare(x, y))
-            _, _ ->
-              Error(error.type_error(
-                "Operands are not comparable",
-                "binary operation",
-              ))
-          }
+          Error(error.type_error(
+            "Operands are not comparable",
+            "binary operation",
+          ))
       }
   }
 }
 
-fn temporal_string(v: FhirValue) -> Result(String, Nil) {
+fn comparable_string(v: FhirValue) -> Result(String, Nil) {
   case v {
-    value.Date(s) | value.DateTime(s) | value.Time(s) -> Ok(s)
+    value.String(s) | value.Date(s) | value.DateTime(s) | value.Time(s) -> Ok(s)
     _ -> Error(Nil)
   }
 }
@@ -456,11 +453,11 @@ fn values_equal(a: FhirValue, b: FhirValue) -> Bool {
       case a, b {
         value.Boolean(x), value.Boolean(y) -> x == y
         value.String(x), value.String(y) -> x == y
-        _, _ ->
-          case temporal_string(a), temporal_string(b) {
-            Ok(x), Ok(y) -> x == y
-            _, _ -> a == b
-          }
+        value.Date(x), value.Date(y)
+        | value.DateTime(x), value.DateTime(y)
+        | value.Time(x), value.Time(y)
+        -> x == y
+        _, _ -> a == b
       }
   }
 }

@@ -8,8 +8,22 @@
     math_exp/1,
     put_var/2,
     get_var/1,
-    clear_vars/0
+    clear_vars/0,
+    today/0,
+    now/0
 ]).
+
+%% Current date as YYYY-MM-DD.
+today() ->
+    {{Y, M, D}, _} = calendar:local_time(),
+    iolist_to_binary(io_lib:format("~4..0w-~2..0w-~2..0w", [Y, M, D])).
+
+%% Current dateTime as YYYY-MM-DDThh:mm:ss.
+now() ->
+    {{Y, M, D}, {H, Mi, S}} = calendar:local_time(),
+    iolist_to_binary(
+        io_lib:format("~4..0w-~2..0w-~2..0wT~2..0w:~2..0w:~2..0w", [Y, M, D, H, Mi, S])
+    ).
 
 %% Variables set by defineVariable, scoped to a single evaluation. Stored in the
 %% process dictionary since evaluation is synchronous and single-process; cleared

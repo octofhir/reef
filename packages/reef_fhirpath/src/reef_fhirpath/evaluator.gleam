@@ -493,6 +493,14 @@ fn call_function(
     "defineVariable", [name_expr, value_expr] ->
       define_variable(focus, name_expr, value_expr, context)
 
+    // --- current date/time + type filtering ---
+    "today", [] -> Ok([value.Date(ffi_today())])
+    "now", [] -> Ok([value.DateTime(ffi_now())])
+    "ofType", [type_expr] -> {
+      let wanted = type_name_of(type_expr)
+      Ok(list.filter(focus, fn(v) { type_matches(wanted, v) }))
+    }
+
     // --- reflection + sorting ---
     "type", [] -> Ok(list.map(focus, type_info))
     "sort", [] -> Ok(list.sort(focus, fhir_compare))
@@ -1010,6 +1018,12 @@ fn ffi_exp(x: Float) -> Result(Float, Nil)
 
 @external(erlang, "fhirpath_ffi", "math_log")
 fn ffi_log(x: Float, base: Float) -> Result(Float, Nil)
+
+@external(erlang, "fhirpath_ffi", "today")
+fn ffi_today() -> String
+
+@external(erlang, "fhirpath_ffi", "now")
+fn ffi_now() -> String
 
 /// Join the string items of a focus collection with a separator.
 fn join_focus(focus: Collection, sep: String) -> EvaluatorResult {
