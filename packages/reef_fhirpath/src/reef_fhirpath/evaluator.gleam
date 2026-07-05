@@ -511,6 +511,66 @@ fn call_function(
     "iif", [cond, then_expr, else_expr] ->
       iif(cond, then_expr, option.Some(else_expr), context)
 
+    // --- more string functions ---
+    "trim", [] -> on_string(focus, fn(s) { [value.String(string.trim(s))] })
+    "split", [sep] ->
+      string_with_arg(focus, sep, context, fn(s, delim) {
+        list.map(string.split(s, delim), value.String)
+      })
+    "join", [] -> join_focus(focus, "")
+    "join", [sep] ->
+      case eval_single_string(sep, context) {
+        Ok(option.Some(delim)) -> join_focus(focus, delim)
+        Ok(option.None) -> Ok([])
+        Error(e) -> Error(e)
+      }
+    "lastIndexOf", [arg] ->
+      string_with_arg(focus, arg, context, fn(s, sub) {
+        [value.Integer(last_index_of(s, sub))]
+      })
+    "matchesFull", [arg] -> string_pred(focus, arg, context, regex_match_full)
+    "replaceMatches", [a1, a2] ->
+      string_with_two(focus, a1, a2, context, fn(s, pat, sub) {
+        [value.String(regex_replace(s, pat, sub))]
+      })
+
+    // --- more math functions ---
+    "truncate", [] ->
+      on_number(focus, value.Integer, fn(f) { value.Integer(float.truncate(f)) })
+    "ln", [] -> float_result(focus, ffi_ln)
+    "exp", [] -> float_result(focus, ffi_exp)
+    "log", [base] ->
+      case as_float(focus), eval_single_float(base, context) {
+        Ok(option.Some(x)), Ok(option.Some(b)) ->
+          case ffi_log(x, b) {
+            Ok(r) -> Ok([value.Decimal(r)])
+            Error(_) -> Ok([])
+          }
+        Ok(option.None), _ -> Ok([])
+        _, Ok(option.None) -> Ok([])
+        Error(e), _ -> Error(e)
+        _, Error(e) -> Error(e)
+      }
+
+    // --- long is Integer on the BEAM (arbitrary precision) ---
+    "toLong", [] -> convert_one(focus, to_integer)
+    "convertsToLong", [] -> converts_to(focus, to_integer)
+
+    // --- trace(name [, projection]): passthrough (side effect ignored) ---
+    "trace", [_name] -> Ok(focus)
+    "trace", [_name, _projection] -> Ok(focus)
+
+    // --- type operators in function form: x.is(Type) / x.as(Type) ---
+    "is", [type_expr] ->
+      type_fn(focus, type_expr, fn(matches, _v) { [value.Boolean(matches)] })
+    "as", [type_expr] ->
+      type_fn(focus, type_expr, fn(matches, v) {
+        case matches {
+          True -> [v]
+          False -> []
+        }
+      })
+
     _, _ ->
       Error(error.runtime_error(
         "Function '" <> name <> "' is not supported",
@@ -891,6 +951,95 @@ fn index_of(s: String, sub: String) -> Int {
 
 @external(erlang, "fhirpath_ffi", "regex_match")
 fn regex_match(subject: String, pattern: String) -> Bool
+
+@external(erlang, "fhirpath_ffi", "regex_match_full")
+fn regex_match_full(subject: String, pattern: String) -> Bool
+
+@external(erlang, "fhirpath_ffi", "regex_replace")
+fn regex_replace(
+  subject: String,
+  pattern: String,
+  replacement: String,
+) -> String
+
+@external(erlang, "fhirpath_ffi", "math_ln")
+fn ffi_ln(x: Float) -> Result(Float, Nil)
+
+@external(erlang, "fhirpath_ffi", "math_exp")
+fn ffi_exp(x: Float) -> Result(Float, Nil)
+
+@external(erlang, "fhirpath_ffi", "math_log")
+fn ffi_log(x: Float, base: Float) -> Result(Float, Nil)
+
+/// Join the string items of a focus collection with a separator.
+fn join_focus(focus: Collection, sep: String) -> EvaluatorResult {
+  let parts =
+    list.filter_map(focus, fn(v) {
+      case v {
+        value.String(s) -> Ok(s)
+        _ -> Error(Nil)
+      }
+    })
+  Ok([value.String(string.join(parts, sep))])
+}
+
+fn last_index_of(s: String, sub: String) -> Int {
+  case sub {
+    "" -> string.length(s)
+    _ ->
+      case string.split(s, sub) {
+        [_] -> -1
+        parts ->
+          case list.last(parts) {
+            Ok(tail) ->
+              string.length(s) - string.length(tail) - string.length(sub)
+            Error(_) -> -1
+          }
+      }
+  }
+}
+
+/// Apply an FFI math function that may fail (domain error) to the numeric focus.
+fn float_result(
+  focus: Collection,
+  f: fn(Float) -> Result(Float, Nil),
+) -> EvaluatorResult {
+  case as_float(focus) {
+    Ok(option.Some(x)) ->
+      case f(x) {
+        Ok(r) -> Ok([value.Decimal(r)])
+        Error(_) -> Ok([])
+      }
+    Ok(option.None) -> Ok([])
+    Error(e) -> Error(e)
+  }
+}
+
+/// Function-form `is`/`as`: the type name is the argument expression (an
+/// identifier like `String` or a dotted `System.String`).
+fn type_fn(
+  focus: Collection,
+  type_expr: ast.Expression,
+  build: fn(Bool, FhirValue) -> Collection,
+) -> EvaluatorResult {
+  case focus {
+    [] -> Ok([])
+    [v] -> Ok(build(type_matches(type_name_of(type_expr), v), v))
+    _ ->
+      Error(error.type_error(
+        "type function requires a single item",
+        "function call",
+      ))
+  }
+}
+
+fn type_name_of(expr: ast.Expression) -> String {
+  case expr {
+    ast.Identifier(n) -> n
+    ast.PathExpression(base, n) -> type_name_of(base) <> "." <> n
+    _ -> ""
+  }
+}
 
 // --- math function helpers ---
 
