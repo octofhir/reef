@@ -14,6 +14,7 @@ import gleam/string
 import reef_canonical/archive
 import reef_canonical/config.{type Config}
 import reef_canonical/index.{type IndexEntry}
+import reef_canonical/lockfile.{type LockEntry, LockEntry}
 import reef_canonical/registry
 import reef_canonical/resolver.{type Resolved}
 import reef_canonical/store
@@ -137,6 +138,44 @@ fn install_worklist(
         }
       }
   }
+}
+
+/// Write a lockfile capturing the exact versions a tree install resolved.
+pub fn write_lock(path: String, report: TreeReport) -> Result(Nil, String) {
+  let entries =
+    list.map(report.installed, fn(i) { LockEntry(i.name, i.version) })
+  simplifile.write(path, lockfile.to_json(entries))
+  |> result.map_error(fn(e) { "cannot write lockfile: " <> string.inspect(e) })
+}
+
+/// Reinstall the exact versions recorded in a lockfile.
+pub fn restore(cfg: Config, path: String) -> Result(TreeReport, String) {
+  use text <- result.try(
+    simplifile.read(path)
+    |> result.map_error(fn(e) { "cannot read lockfile: " <> string.inspect(e) }),
+  )
+  use entries <- result.try(
+    lockfile.from_json(text)
+    |> result.map_error(fn(_) { "invalid lockfile: " <> path }),
+  )
+  // A lockfile already lists the full tree at exact versions — install each
+  // directly, without re-expanding dependencies.
+  let report =
+    list.fold(entries, TreeReport([], []), fn(acc, e) {
+      case install(cfg, e.name, e.version) {
+        Ok(r) ->
+          TreeReport(
+            [Installed(r.name, r.version, r.resource_count), ..acc.installed],
+            acc.failed,
+          )
+        Error(err) ->
+          TreeReport(acc.installed, [
+            e.name <> "@" <> e.version <> ": " <> install_error_to_string(err),
+            ..acc.failed
+          ])
+      }
+    })
+  Ok(TreeReport(list.reverse(report.installed), list.reverse(report.failed)))
 }
 
 /// Remove an installed package version from the cache.

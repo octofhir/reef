@@ -29,9 +29,16 @@ pub fn main() {
     ["fhirpath", expr, file] -> eval_file(expr, file)
 
     // FHIR package management (reef_canonical)
+    ["canonical", "install", name, version, "--deps", "--lock"] ->
+      cmd_install_tree(name, version, True)
+    ["canonical", "install", name, "--deps", "--lock"] ->
+      cmd_install_tree(name, "latest", True)
     ["canonical", "install", name, version, "--deps"] ->
-      cmd_install_tree(name, version)
-    ["canonical", "install", name, "--deps"] -> cmd_install_tree(name, "latest")
+      cmd_install_tree(name, version, False)
+    ["canonical", "install", name, "--deps"] ->
+      cmd_install_tree(name, "latest", False)
+    ["canonical", "restore"] -> cmd_restore("reef.lock")
+    ["canonical", "restore", path] -> cmd_restore(path)
     ["canonical", "install", name, version] -> cmd_install(name, version)
     ["canonical", "install", name] -> cmd_install(name, "latest")
     ["download", name, version] -> cmd_install(name, version)
@@ -121,10 +128,31 @@ fn cmd_install(name: String, version_spec: String) {
   }
 }
 
-fn cmd_install_tree(name: String, version_spec: String) {
+fn cmd_install_tree(name: String, version_spec: String, write_lock: Bool) {
   let cfg = reef_canonical.default_config()
   io.println("Installing " <> name <> "@" <> version_spec <> " with deps …")
   let report = reef_canonical.install_tree(cfg, name, version_spec)
+  print_tree_report(report)
+  case write_lock {
+    True ->
+      case reef_canonical.write_lock("reef.lock", report) {
+        Ok(_) -> io.println("Wrote reef.lock")
+        Error(e) -> fail(e)
+      }
+    False -> Nil
+  }
+}
+
+fn cmd_restore(path: String) {
+  let cfg = reef_canonical.default_config()
+  io.println("Restoring from " <> path <> " …")
+  case reef_canonical.restore(cfg, path) {
+    Ok(report) -> print_tree_report(report)
+    Error(e) -> fail(e)
+  }
+}
+
+fn print_tree_report(report: reef_canonical.TreeReport) {
   list.each(report.installed, fn(i) {
     io.println(
       "  installed "
@@ -198,7 +226,9 @@ COMMANDS:
 
   canonical install <n> [v] Install a FHIR package (v: exact, latest, or a
                             semver range like ^0.4.0; defaults to latest)
-  canonical install <n> [v] --deps   Also install transitive dependencies
+  canonical install <n> [v] --deps [--lock]
+                            Also install transitive deps (--lock writes reef.lock)
+  canonical restore [path]  Reinstall exact versions from a lockfile (reef.lock)
   download <name> [version] Alias for `canonical install`
   canonical remove <n> <v>  Remove an installed package version
   canonical list            List installed FHIR packages

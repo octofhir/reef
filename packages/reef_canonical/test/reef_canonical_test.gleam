@@ -3,6 +3,7 @@ import gleeunit
 import gleeunit/should
 import reef_canonical/config
 import reef_canonical/index.{IndexEntry}
+import reef_canonical/lockfile
 import reef_canonical/registry
 
 pub fn main() {
@@ -107,4 +108,18 @@ pub fn split_version_test() {
 
   index.split_version("http://a/X")
   |> should.equal(#("http://a/X", option.None))
+}
+
+pub fn lockfile_roundtrip_test() {
+  let entries = [
+    lockfile.LockEntry("hl7.fhir.r4.core", "4.0.1"),
+    lockfile.LockEntry("hl7.terminology.r4", "5.0.0"),
+  ]
+  let text = lockfile.to_json(entries)
+  lockfile.from_json(text) |> should.be_ok |> should.equal(entries)
+  lockfile.to_specs(entries)
+  |> should.equal([
+    #("hl7.fhir.r4.core", "4.0.1"),
+    #("hl7.terminology.r4", "5.0.0"),
+  ])
 }
