@@ -139,7 +139,13 @@ CI, `reef fhirpath '<expr>' file.json` works from the CLI.
   - ☐ More functions toward fhirpath-rs parity: `repeat`, `aggregate`,
     `ofType`, `children`/`descendants`, `trim`/`split`/`join`,
     `toChars` variants, date/time arithmetic + `today()`/`now()`.
-  - ☐ Conformance harness against `fhir-test-cases` + benchmark vs fhirpath-rs.
+  - ☑ Conformance harness (`just conformance` over `test-cases/*.json`).
+    **Currently 618/1103 (56%) runnable pass.** Fixed via it: `@` date/time
+    literals, `N.method()` mis-tokenized as decimal.
+  - ☐ Raise conformance: date component fns (`yearOf`/`monthOf`/`dayOf`/…),
+    `children`/`descendants`, `repeat`, `aggregate`, `%`-variables +
+    `defineVariable`, quantities/UCUM, date arithmetic + `today()`/`now()`.
+  - ☐ Benchmark vs fhirpath-rs.
 - **M5 — Toolkit breadth.** `reef convert` (json↔xml), bundle ops, diff, `reef sof`
   (SQL-on-FHIR view runner, ref `sof/`), interactive REPL.
 
