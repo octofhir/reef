@@ -10,6 +10,7 @@ argv = ">= 1.0.0 and < 2.0.0"
 simplifile = ">= 2.0.0 and < 3.0.0"
 reef_fhirpath = { path = "../../packages/reef_fhirpath" }
 reef_canonical = { path = "../../packages/reef_canonical" }
+reef_schema = { path = "../../packages/reef_schema" }
 
 [dev-dependencies]
 gleeunit = ">= 1.0.0 and < 2.0.0"

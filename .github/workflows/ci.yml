@@ -16,6 +16,7 @@ jobs:
           - packages/reef_canonical
           - packages/reef_fhir
           - packages/reef_ucum
+          - packages/reef_schema
           - apps/reef_cli
     steps:
       - uses: actions/checkout@v4

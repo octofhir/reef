@@ -7,6 +7,7 @@
 //// PLAN.md and print a not-yet-implemented notice.
 
 import argv
+import gleam/dict
 import gleam/int
 import gleam/io
 import gleam/list
@@ -17,6 +18,8 @@ import reef_cli/conformance
 import reef_fhirpath
 import reef_fhirpath/json
 import reef_fhirpath/value.{type FhirValue}
+import reef_schema
+import reef_schema/validate
 import simplifile
 
 pub fn main() {
@@ -52,8 +55,9 @@ pub fn main() {
     ["conformance"] -> conformance.run("../../test-cases")
     ["conformance", dir] -> conformance.run(dir)
 
-    ["validate", ..] | ["fsh", ..] | ["cql", ..] | ["sof", ..] ->
-      not_yet(argv.load().arguments)
+    ["validate", file] -> cmd_validate(file)
+
+    ["fsh", ..] | ["cql", ..] | ["sof", ..] -> not_yet(argv.load().arguments)
 
     [] | ["help"] | ["--help"] | ["-h"] -> print_help()
     other -> {
@@ -113,6 +117,62 @@ fn format_value(v: FhirValue) -> String {
     value.Date(s) | value.DateTime(s) | value.Time(s) -> s
     value.Quantity(n, unit) -> string.inspect(n) <> " '" <> unit <> "'"
     other -> string.inspect(other)
+  }
+}
+
+// --- validation ---
+
+fn cmd_validate(file: String) {
+  case simplifile.read(file) {
+    Error(e) -> fail("cannot read " <> file <> ": " <> string.inspect(e))
+    Ok(resource_json) ->
+      case resource_type_of(resource_json) {
+        Error(_) -> fail("resource has no resourceType")
+        Ok(rt) -> validate_with_sd(rt, resource_json)
+      }
+  }
+}
+
+fn validate_with_sd(resource_type: String, resource_json: String) {
+  let cfg = reef_canonical.default_config()
+  let sd_url = "http://hl7.org/fhir/StructureDefinition/" <> resource_type
+  case reef_canonical.resolve(cfg, sd_url) {
+    Error(_) ->
+      fail(
+        "no StructureDefinition for "
+        <> resource_type
+        <> " — install the core package (e.g. `reef canonical install hl7.fhir.r4.core 4.0.1`)",
+      )
+    Ok(resolved) ->
+      case reef_schema.validate_against(resolved.content, resource_json) {
+        Error(_) -> fail("could not validate")
+        Ok(issues) -> print_issues(issues)
+      }
+  }
+}
+
+fn print_issues(issues: List(validate.Issue)) {
+  case issues {
+    [] -> io.println("valid ✓")
+    _ ->
+      list.each(issues, fn(i) {
+        let sev = case i.severity {
+          validate.Violation -> "error  "
+          validate.Warning -> "warning"
+        }
+        io.println(sev <> "  " <> i.path <> ": " <> i.message)
+      })
+  }
+}
+
+fn resource_type_of(resource_json: String) -> Result(String, Nil) {
+  case json.parse(resource_json) {
+    Ok(value.Object(props)) ->
+      case dict.get(props, "resourceType") {
+        Ok(value.String(rt)) -> Ok(rt)
+        _ -> Error(Nil)
+      }
+    _ -> Error(Nil)
   }
 }
 
