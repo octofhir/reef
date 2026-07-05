@@ -183,7 +183,7 @@ fn norm_value(v: FhirValue) -> String {
     // The suites render temporals with the FHIRPath literal prefix.
     value.Date(s) | value.DateTime(s) -> "@" <> s
     value.Time(s) -> "@T" <> s
-    value.Quantity(f, u) -> norm_float(f) <> " " <> u
+    value.Quantity(f, u) -> norm_float(f) <> " '" <> u <> "'"
     other -> string.inspect(other)
   }
 }

@@ -482,6 +482,8 @@ fn call_function(
     "convertsToDecimal", [] -> converts_to(focus, to_decimal)
     "convertsToString", [] -> converts_to(focus, to_string_value)
     "convertsToBoolean", [] -> converts_to(focus, to_boolean)
+    "toQuantity", [] -> convert_one(focus, to_quantity)
+    "convertsToQuantity", [] -> converts_to(focus, to_quantity)
     "toDate", [] -> convert_one(focus, to_date)
     "toDateTime", [] -> convert_one(focus, to_datetime)
     "toTime", [] -> convert_one(focus, to_time)
@@ -825,6 +827,54 @@ fn to_string_value(v: FhirValue) -> Result(FhirValue, Nil) {
       )
     value.Date(s) | value.DateTime(s) | value.Time(s) -> Ok(value.String(s))
     _ -> Error(Nil)
+  }
+}
+
+fn to_quantity(v: FhirValue) -> Result(FhirValue, Nil) {
+  case v {
+    value.Quantity(_, _) -> Ok(v)
+    value.Integer(i) -> Ok(value.Quantity(int.to_float(i), "1"))
+    value.Decimal(f) -> Ok(value.Quantity(f, "1"))
+    value.Boolean(b) ->
+      Ok(value.Quantity(
+        case b {
+          True -> 1.0
+          False -> 0.0
+        },
+        "1",
+      ))
+    value.String(s) -> parse_quantity_string(s)
+    _ -> Error(Nil)
+  }
+}
+
+/// Parse `"5"`, `"5 mg"` or `"5 'mg'"` into a Quantity (unitless -> "1").
+fn parse_quantity_string(s: String) -> Result(FhirValue, Nil) {
+  case string.split_once(string.trim(s), " ") {
+    Error(_) ->
+      case parse_number(s) {
+        Ok(n) -> Ok(value.Quantity(n, "1"))
+        Error(_) -> Error(Nil)
+      }
+    Ok(#(num, rest)) ->
+      case parse_number(num) {
+        Ok(n) -> Ok(value.Quantity(n, strip_quotes(string.trim(rest))))
+        Error(_) -> Error(Nil)
+      }
+  }
+}
+
+fn parse_number(s: String) -> Result(Float, Nil) {
+  case int.parse(s) {
+    Ok(n) -> Ok(int.to_float(n))
+    Error(_) -> float.parse(s)
+  }
+}
+
+fn strip_quotes(u: String) -> String {
+  case string.starts_with(u, "'") && string.ends_with(u, "'") {
+    True -> string.slice(u, 1, string.length(u) - 2)
+    False -> u
   }
 }
 
