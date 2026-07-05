@@ -1,0 +1,12 @@
+name = "reef_ucum"
+version = "0.1.0"
+description = "UCUM (Unified Code for Units of Measure) engine for Gleam — parse, canonicalize, compare and convert units. Part of the reef FHIR toolkit."
+licences = ["Apache-2.0"]
+
+[dependencies]
+gleam_stdlib = ">= 0.34.0 and < 2.0.0"
+# Used only by the registry codegen (src/gen.gleam), not the engine itself.
+simplifile = ">= 2.0.0 and < 3.0.0"
+
+[dev-dependencies]
+gleeunit = ">= 1.0.0 and < 2.0.0"
