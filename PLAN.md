@@ -112,13 +112,16 @@ CI, `reef fhirpath '<expr>' file.json` works from the CLI.
   - ☑ `install <pkg> latest` — version resolution via npm `dist-tags.latest`.
   - ☐ Deepen `reef_canonical`: full npm + packages2 protocols, semver-range
     resolve, SQLite index, lockfile, CAS storage.
-  - ☑ **`reef_ucum`** — our own UCUM engine (port of `octofhir/ucum-rs`):
-    codegen registry from `ucum-essence.xml` (24 prefixes, 7 base, 305 units),
-    tokenizer + recursive-descent parser, canonical evaluator, commensurability
-    + conversion. Official suite: validation 495/530, conversion 25/31. Backs
-    FHIRPath quantity comparison (`4 'g' = 4000 'mg'`).
-  - ☐ `reef_ucum` special units (temperature offset, log/dB, pH) + quantity
-    arithmetic (multiply/divide producing derived-unit quantities).
+  - ☑ **`reef_ucum`** — our own UCUM engine (ideas from `octofhir/ucum-rs`).
+    Gleam codegen registry from `ucum-essence.xml` (24 prefixes, 7 base, 305
+    units) + parser + canonical evaluator (memoized) + commensurability +
+    conversion incl. special units (temperature/log/dB/pH/prism-dioptre) +
+    unit arithmetic + search/display. Official suite: **validation 520/530,
+    conversion 26/31**. Bench ~3–6× the Rust engine on BEAM. Backs FHIRPath
+    quantity comparison (`4 'g' = 4000 'mg'`).
+  - ☐ `reef_ucum` polish: decimal precision (last 5 sig-fig conversions),
+    fuzzy search, full display-name composition; quantity multiply/divide in
+    FHIRPath producing derived-unit quantities.
 - **M3 — Validation.** Port `fhirschema` → `reef_schema`; `reef validate resource.json --profile`.
 - **M4 — FHIRPath completeness.** Drive `reef_fhirpath` to full spec vs `fhirpath-rs`
   conformance + `fhir-test-cases`, matching feature coverage and staying close on
