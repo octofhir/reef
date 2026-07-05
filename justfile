@@ -1,7 +1,7 @@
 # reef — FHIR toolkit monorepo. Gleam has no workspace, so each recipe
 # loops the member packages (packages/* + apps/*) and runs gleam per package.
 
-members := "packages/reef_fhirpath packages/reef_canonical packages/reef_fhir apps/reef_cli"
+members := "packages/reef_fhirpath packages/reef_canonical packages/reef_fhir packages/reef_ucum apps/reef_cli"
 
 # List recipes
 default:
