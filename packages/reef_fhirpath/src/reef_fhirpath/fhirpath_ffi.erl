@@ -108,8 +108,9 @@ clear_vars() ->
     nil.
 
 %% FHIRPath matches(regex): true if the subject matches the (unanchored) regex.
+%% FHIRPath uses single-line mode, so `.` also matches newlines (dotall).
 regex_match(Subject, Pattern) ->
-    case re:run(Subject, Pattern, [unicode]) of
+    case re:run(Subject, Pattern, [unicode, dotall]) of
         {match, _} -> true;
         nomatch -> false;
         {error, _} -> false
@@ -120,10 +121,12 @@ regex_match_full(Subject, Pattern) ->
     Anchored = <<"^(?:", Pattern/binary, ")$">>,
     regex_match(Subject, Anchored).
 
-%% replaceMatches(regex, substitution): replace all matches.
+%% replaceMatches(regex, substitution): replace all matches. An empty pattern
+%% is a no-op in FHIRPath (rather than inserting between every character).
+regex_replace(_Subject, <<>>, _Replacement) -> _Subject;
 regex_replace(Subject, Pattern, Replacement) ->
     try
-        re:replace(Subject, Pattern, Replacement, [global, unicode, {return, binary}])
+        re:replace(Subject, Pattern, Replacement, [global, unicode, dotall, {return, binary}])
     catch
         _:_ -> Subject
     end.

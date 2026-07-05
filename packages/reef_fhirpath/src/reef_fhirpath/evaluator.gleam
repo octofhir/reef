@@ -433,7 +433,7 @@ fn call_function(
       })
     "replace", [a1, a2] ->
       string_with_two(focus, a1, a2, context, fn(s, pat, sub) {
-        [value.String(string.replace(s, pat, sub))]
+        [value.String(fhir_replace(s, pat, sub))]
       })
     "substring", [start] ->
       string_with_int(focus, start, context, fn(s, from) {
@@ -881,6 +881,16 @@ fn coalesce_args(
         Ok(collection) -> Ok(collection)
         Error(e) -> Error(e)
       }
+  }
+}
+
+/// `replace(pattern, substitution)`. An empty pattern surrounds every
+/// character with the substitution (e.g. `'abc'.replace('','x')` -> `xaxbxcx`),
+/// matching the FHIRPath spec rather than stdlib's no-op on empty search.
+fn fhir_replace(s: String, pattern: String, sub: String) -> String {
+  case pattern {
+    "" -> sub <> string.join(string.to_graphemes(s), sub) <> sub
+    _ -> string.replace(s, pattern, sub)
   }
 }
 
