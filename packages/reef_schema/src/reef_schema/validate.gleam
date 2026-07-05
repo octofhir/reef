@@ -17,8 +17,9 @@ import gleam/dict.{type Dict}
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
+import reef_fhirpath
 import reef_fhirpath/value.{type FhirValue}
-import reef_schema/schema.{type Element, type Schema}
+import reef_schema/schema.{type Constraint, type Element, type Schema}
 
 pub type Severity {
   Violation
@@ -56,6 +57,7 @@ pub fn validate_with(
       list.flatten([
         check_resource_type(sch, props),
         check_elements(sch.type_name, sch.elements, props, resolver),
+        check_constraints(sch.type_name, sch.constraints, resource),
       ])
     _ -> [Issue(Violation, sch.type_name, "resource must be a JSON object")]
   }
@@ -218,7 +220,41 @@ fn check_item(
         types -> check_type(path, key, item, types, resolver)
       }
   }
-  list.flatten([pattern_issues, structural])
+  list.flatten([
+    pattern_issues,
+    check_constraints(path, el.constraints, item),
+    structural,
+  ])
+}
+
+/// Evaluate an element's FHIRPath invariants against its node. Conservative:
+/// an invariant is only flagged when it evaluates to an explicit `false`;
+/// evaluation errors (unsupported functions, terminology) and empty/non-boolean
+/// results are skipped rather than reported.
+fn check_constraints(
+  path: String,
+  constraints: List(Constraint),
+  node: FhirValue,
+) -> List(Issue) {
+  list.flat_map(constraints, fn(c) {
+    case reef_fhirpath.evaluate(c.expression, node) {
+      Ok([value.Boolean(False)]) -> [
+        Issue(
+          constraint_severity(c.severity),
+          path,
+          "constraint " <> c.key <> " failed: " <> c.human,
+        ),
+      ]
+      _ -> []
+    }
+  })
+}
+
+fn constraint_severity(severity: String) -> Severity {
+  case severity {
+    "error" -> Violation
+    _ -> Warning
+  }
 }
 
 fn check_type(

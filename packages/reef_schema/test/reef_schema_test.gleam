@@ -181,3 +181,34 @@ fn to_nil(r: Result(a, String)) -> Result(a, Nil) {
     Error(_) -> Error(Nil)
   }
 }
+
+// An SD carrying a root FHIRPath invariant: a Patient must have a name.
+const constrained_sd = "{
+  \"resourceType\": \"StructureDefinition\",
+  \"type\": \"Patient\",
+  \"kind\": \"resource\",
+  \"url\": \"http://example.org/Patient\",
+  \"snapshot\": { \"element\": [
+    { \"path\": \"Patient\", \"min\": 0, \"max\": \"*\", \"constraint\": [
+      { \"key\": \"pat-1\", \"severity\": \"error\", \"human\": \"a patient must have a name\", \"expression\": \"name.exists()\" }
+    ] },
+    { \"path\": \"Patient.name\", \"min\": 0, \"max\": \"*\", \"type\": [{\"code\":\"string\"}] }
+  ] }
+}"
+
+fn constrained_errors(json: String) -> List(validate.Issue) {
+  let assert Ok(sch) = schema.parse(constrained_sd)
+  let assert Ok(resource) = fjson.parse(json)
+  filter_errors(validate.validate(sch, resource))
+}
+
+pub fn constraint_satisfied_test() {
+  let r = "{\"resourceType\":\"Patient\",\"name\":[\"Jane\"]}"
+  constrained_errors(r) |> should.equal([])
+}
+
+pub fn constraint_violated_test() {
+  let r = "{\"resourceType\":\"Patient\"}"
+  let assert [issue] = constrained_errors(r)
+  issue.path |> should.equal("Patient")
+}
