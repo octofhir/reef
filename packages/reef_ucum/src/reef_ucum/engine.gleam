@@ -23,6 +23,9 @@ pub type Registry {
     units: Dict(String, registry.UnitDef),
     bases: Dict(String, String),
     prefixes: List(#(String, Float)),
+    /// Precomputed canonical form per unit code, so `analyse` of a defined unit
+    /// is an O(1) lookup instead of a recursive expansion.
+    canon: Dict(String, EvalResult),
   )
 }
 
@@ -61,7 +64,18 @@ fn build() -> Registry {
     |> list.sort(fn(a, b) {
       int.compare(string.length(b.0), string.length(a.0))
     })
-  Registry(units, bases, prefixes)
+
+  // Resolve every defined unit once (recursively, using the un-memoized
+  // registry) and cache the result so runtime lookups are O(1).
+  let base = Registry(units, bases, prefixes, dict.new())
+  let canon =
+    list.fold(registry.units(), dict.new(), fn(acc, u) {
+      case resolve_symbol(base, u.code) {
+        Ok(r) -> dict.insert(acc, u.code, r)
+        Error(_) -> acc
+      }
+    })
+  Registry(units, bases, prefixes, canon)
 }
 
 /// Canonicalize a unit expression string.
@@ -169,9 +183,14 @@ fn resolve_symbol(
         Ok(dim_letter) ->
           Ok(EvalResult(1.0, types.from_letter(dim_letter), 0.0))
         Error(_) ->
-          case dict.get(reg.units, code) {
-            Ok(unit) -> resolve_unit(reg, unit)
-            Error(_) -> resolve_prefixed(reg, code)
+          // Memoized canonical form, when available.
+          case dict.get(reg.canon, code) {
+            Ok(r) -> Ok(r)
+            Error(_) ->
+              case dict.get(reg.units, code) {
+                Ok(unit) -> resolve_unit(reg, unit)
+                Error(_) -> resolve_prefixed(reg, code)
+              }
           }
       }
   }
