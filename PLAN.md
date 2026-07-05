@@ -114,8 +114,10 @@ CI, `reef fhirpath '<expr>' file.json` works from the CLI.
     `semver` module + version-list fetch.
   - ☑ Transitive dependency install (`install <pkg> --deps`) — reads each
     package's `package.json` deps and installs the tree (dedup, best-effort).
-  - ☐ Deepen `reef_canonical` further: full npm-tarball + packages2 protocols,
-    lockfile, `remove`/`search` commands, SQLite index, CAS storage.
+  - ☑ Lockfile (`--lock` writes `reef.lock`, `restore` reinstalls exact
+    versions) and `remove` command.
+  - ☐ Deepen `reef_canonical` further: npm-tarball + packages2 registry
+    protocols, `search`, SQLite index, CAS storage.
   - ☑ **`reef_ucum`** — our own UCUM engine (ideas from `octofhir/ucum-rs`).
     Gleam codegen registry from `ucum-essence.xml` (24 prefixes, 7 base, 305
     units) + parser + canonical evaluator (memoized) + commensurability +
