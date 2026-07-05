@@ -3,10 +3,9 @@
 **A FHIR toolkit for HL7® FHIR®, built in Gleam.**
 
 `reef` aims to be a modern, dependency-light FHIR toolkit — evaluate FHIRPath,
-validate resources, manage packages, generate types, compile FSH/CQL — reaching
-command parity with [reason-healthcare/rh](https://github.com/reason-healthcare/rh),
-but ported from the battle-tested `octofhir/*` Rust implementations and running on
-the BEAM (and, later, JS).
+validate resources, manage packages, generate types, compile FSH/CQL — ported
+from the battle-tested `octofhir/*` Rust implementations and running on the BEAM
+(and, later, JS).
 
 > Status: **early**. Working today: FHIRPath (`reef_fhirpath` — parser +
 > evaluator, ~78% of the official conformance suite, backed by a real UCUM
@@ -32,7 +31,7 @@ reef/
 │   └── reef_cli/        # the `reef` binary
 ├── test-cases/          # shared FHIRPath fixtures
 ├── justfile             # build/test/format across all packages
-└── PLAN.md              # milestones + rh-parity map
+└── PLAN.md              # milestones + command→package→Rust-ref map
 ```
 
 ## Quick start
