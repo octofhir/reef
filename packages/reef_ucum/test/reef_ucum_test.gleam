@@ -69,3 +69,19 @@ pub fn canonical_string_test() {
   // N = kg.m/s2 = 1000 g.m.s-2 (dimension order m, g, s).
   reef_ucum.canonical_string(u, "N") |> should.equal(Ok("1.0e3 m.g.s-2"))
 }
+
+pub fn search_test() {
+  reef_ucum.info("[lb_av]")
+  |> should.equal(Ok(reef_ucum.UnitInfo("[lb_av]", "pound", "mass")))
+  let masses = reef_ucum.search_by_property("mass")
+  should.be_true(list_len(masses) > 5)
+  should.be_true(list_len(reef_ucum.search("meter")) > 0)
+  should.be_true(list_len(reef_ucum.properties()) > 10)
+}
+
+fn list_len(l: List(a)) -> Int {
+  case l {
+    [] -> 0
+    [_, ..r] -> 1 + list_len(r)
+  }
+}

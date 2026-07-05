@@ -40,6 +40,8 @@ type UnitRow {
     special: Bool,
     metric: Bool,
     fn_name: String,
+    name: String,
+    property: String,
   )
 }
 
@@ -52,6 +54,8 @@ type Ctx {
     factor: String,
     ref_unit: String,
     fn_name: String,
+    name: String,
+    property: String,
   )
 }
 
@@ -87,7 +91,15 @@ fn parse(
             prefixes,
             bases,
             units,
-            InUnit(attr(t, "Code"), attr(t, "isMetric") == "yes", "1", "", ""),
+            InUnit(
+              attr(t, "Code"),
+              attr(t, "isMetric") == "yes",
+              "1",
+              "",
+              "",
+              "",
+              "",
+            ),
           )
         _, _, _ -> handle_body(t, rest, prefixes, bases, units, ctx)
       }
@@ -117,7 +129,7 @@ fn handle_body(
         False -> parse(rest, prefixes, bases, units, ctx)
       }
 
-    InUnit(code, metric, factor, ref_unit, fn_name) ->
+    InUnit(code, metric, factor, ref_unit, fn_name, name, property) ->
       case
         contains(t, "<function name="),
         contains(t, "<value ") && contains(t, "Unit="),
@@ -135,6 +147,8 @@ fn handle_body(
               attr(t, "value"),
               attr(t, "Unit"),
               attr(t, "name"),
+              name,
+              property,
             ),
           )
         _, True, _ ->
@@ -149,6 +163,8 @@ fn handle_body(
               value_or(t, "value", "1"),
               attr(t, "Unit"),
               fn_name,
+              name,
+              property,
             ),
           )
         _, _, True ->
@@ -157,15 +173,52 @@ fn handle_body(
             prefixes,
             bases,
             [
-              UnitRow(code, factor, ref_unit, fn_name != "", metric, fn_name),
+              UnitRow(
+                code,
+                factor,
+                ref_unit,
+                fn_name != "",
+                metric,
+                fn_name,
+                name,
+                property,
+              ),
               ..units
             ],
             NoCtx,
           )
-        _, _, _ -> parse(rest, prefixes, bases, units, ctx)
+        _, _, _ -> {
+          let name2 = case contains(t, "<name>") && name == "" {
+            True -> tag_text(t)
+            False -> name
+          }
+          let prop2 = case contains(t, "<property>") && property == "" {
+            True -> tag_text(t)
+            False -> property
+          }
+          parse(
+            rest,
+            prefixes,
+            bases,
+            units,
+            InUnit(code, metric, factor, ref_unit, fn_name, name2, prop2),
+          )
+        }
       }
 
     NoCtx -> parse(rest, prefixes, bases, units, ctx)
+  }
+}
+
+/// Text inside a simple element line: `<name>pound</name>` -> `pound`.
+fn tag_text(line: String) -> String {
+  case string.split_once(line, ">") {
+    Ok(#(_, after)) ->
+      case string.split_once(after, "<") {
+        Ok(#(text, _)) -> text
+        Error(_) -> ""
+      }
+    Error(_) -> ""
   }
 }
 
@@ -202,7 +255,7 @@ fn render(
   units: List(UnitRow),
 ) -> String {
   let header =
-    "//// UCUM registry — generated from data/ucum-essence.xml by src/ucum_codegen.gleam.\n//// Do not edit by hand; regenerate with:  gleam run -m ucum_codegen\n\npub type Prefix {\n  Prefix(code: String, magnitude: Float)\n}\n\npub type BaseUnit {\n  BaseUnit(code: String, dim: String)\n}\n\npub type UnitDef {\n  UnitDef(\n    code: String,\n    factor: Float,\n    ref_unit: String,\n    is_special: Bool,\n    is_metric: Bool,\n    special_fn: String,\n  )\n}\n\n"
+    "//// UCUM registry — generated from data/ucum-essence.xml by src/ucum_codegen.gleam.\n//// Do not edit by hand; regenerate with:  gleam run -m ucum_codegen\n\npub type Prefix {\n  Prefix(code: String, magnitude: Float)\n}\n\npub type BaseUnit {\n  BaseUnit(code: String, dim: String)\n}\n\npub type UnitDef {\n  UnitDef(\n    code: String,\n    factor: Float,\n    ref_unit: String,\n    is_special: Bool,\n    is_metric: Bool,\n    special_fn: String,\n    name: String,\n    property: String,\n  )\n}\n\n"
 
   let pfx =
     "pub fn prefixes() -> List(Prefix) {\n  [\n"
@@ -238,6 +291,10 @@ fn render(
         <> gbool(u.metric)
         <> ", "
         <> gstr(u.fn_name)
+        <> ", "
+        <> gstr(u.name)
+        <> ", "
+        <> gstr(u.property)
         <> "),\n"
       }),
     )

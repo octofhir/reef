@@ -6,10 +6,18 @@
 //// unit arithmetic. Our own implementation; ideas from octofhir/ucum-rs.
 
 import gleam/float
+import gleam/list
+import gleam/string
 import reef_ucum/engine.{Linear, Special}
+import reef_ucum/registry
 import reef_ucum/special
 import reef_ucum/types.{
   type Dimension, type EvalResult, type UcumError, DimensionMismatch,
+}
+
+/// A unit registry entry surfaced by search.
+pub type UnitInfo {
+  UnitInfo(code: String, name: String, property: String)
 }
 
 /// An opaque handle to the loaded unit registry. Build once, reuse across calls.
@@ -105,6 +113,69 @@ fn from_base(conv: engine.Conv, base: Float) -> Float {
         Ok(v) -> v
         Error(_) -> base /. ref_factor
       }
+  }
+}
+
+/// A human-readable name for a unit: the registry name for a known code,
+/// otherwise the canonical form.
+pub fn display_name(ucum: Ucum, unit: String) -> String {
+  case info(unit) {
+    Ok(i) if i.name != "" -> i.name
+    _ ->
+      case canonical_string(ucum, unit) {
+        Ok(s) -> s
+        Error(_) -> unit
+      }
+  }
+}
+
+/// Look up a unit's metadata by exact code.
+pub fn info(unit: String) -> Result(UnitInfo, Nil) {
+  registry.units()
+  |> list.find(fn(u) { u.code == unit })
+  |> result_map(fn(u) { UnitInfo(u.code, u.name, u.property) })
+}
+
+/// Search units whose code or name contains `query` (case-insensitive).
+pub fn search(query: String) -> List(UnitInfo) {
+  let q = string.lowercase(query)
+  registry.units()
+  |> list.filter(fn(u) {
+    string.contains(string.lowercase(u.code), q)
+    || string.contains(string.lowercase(u.name), q)
+  })
+  |> list.map(fn(u) { UnitInfo(u.code, u.name, u.property) })
+}
+
+/// Units belonging to a given physical property (e.g. "mass", "length").
+pub fn search_by_property(property: String) -> List(UnitInfo) {
+  registry.units()
+  |> list.filter(fn(u) { u.property == property })
+  |> list.map(fn(u) { UnitInfo(u.code, u.name, u.property) })
+}
+
+/// The distinct set of properties in the registry.
+pub fn properties() -> List(String) {
+  registry.units()
+  |> list.map(fn(u) { u.property })
+  |> list.filter(fn(p) { p != "" })
+  |> unique
+}
+
+fn unique(items: List(String)) -> List(String) {
+  list.fold(items, [], fn(acc, x) {
+    case list.contains(acc, x) {
+      True -> acc
+      False -> [x, ..acc]
+    }
+  })
+  |> list.reverse
+}
+
+fn result_map(r: Result(a, e), f: fn(a) -> b) -> Result(b, e) {
+  case r {
+    Ok(v) -> Ok(f(v))
+    Error(e) -> Error(e)
   }
 }
 
