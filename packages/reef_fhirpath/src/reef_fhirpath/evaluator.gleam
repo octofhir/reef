@@ -563,6 +563,20 @@ fn call_function(
         [value.Integer(last_index_of(s, sub))]
       })
     "matchesFull", [arg] -> string_pred(focus, arg, context, regex_match_full)
+    "encode", [arg] ->
+      string_with_arg(focus, arg, context, fn(s, enc) {
+        case ffi_encode(s, enc) {
+          Ok(out) -> [value.String(out)]
+          Error(_) -> []
+        }
+      })
+    "decode", [arg] ->
+      string_with_arg(focus, arg, context, fn(s, enc) {
+        case ffi_decode(s, enc) {
+          Ok(out) -> [value.String(out)]
+          Error(_) -> []
+        }
+      })
     "replaceMatches", [a1, a2] ->
       string_with_two(focus, a1, a2, context, fn(s, pat, sub) {
         [value.String(regex_replace(s, pat, sub))]
@@ -1018,6 +1032,12 @@ fn ffi_exp(x: Float) -> Result(Float, Nil)
 
 @external(erlang, "fhirpath_ffi", "math_log")
 fn ffi_log(x: Float, base: Float) -> Result(Float, Nil)
+
+@external(erlang, "fhirpath_ffi", "encode")
+fn ffi_encode(input: String, encoding: String) -> Result(String, Nil)
+
+@external(erlang, "fhirpath_ffi", "decode")
+fn ffi_decode(input: String, encoding: String) -> Result(String, Nil)
 
 @external(erlang, "fhirpath_ffi", "today")
 fn ffi_today() -> String

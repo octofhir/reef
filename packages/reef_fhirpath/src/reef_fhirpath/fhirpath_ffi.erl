@@ -10,8 +10,39 @@
     get_var/1,
     clear_vars/0,
     today/0,
-    now/0
+    now/0,
+    encode/2,
+    decode/2
 ]).
+
+%% encode(String, Encoding) -> {ok, Binary} | {error, nil}
+encode(Bin, <<"base64">>) -> {ok, base64:encode(Bin)};
+encode(Bin, <<"urlbase64">>) -> {ok, b64_url(base64:encode(Bin))};
+encode(Bin, <<"base64url">>) -> {ok, b64_url(base64:encode(Bin))};
+encode(Bin, <<"hex">>) -> {ok, binary:encode_hex(Bin, lowercase)};
+encode(Bin, <<"urlencode">>) -> {ok, list_to_binary(uri_string:quote(Bin))};
+encode(_, _) -> {error, nil}.
+
+%% decode(String, Encoding) -> {ok, Binary} | {error, nil}
+decode(Bin, Enc) ->
+    try
+        case Enc of
+            <<"base64">> -> {ok, base64:decode(Bin)};
+            <<"urlbase64">> -> {ok, base64:decode(b64_unurl(Bin))};
+            <<"base64url">> -> {ok, base64:decode(b64_unurl(Bin))};
+            <<"hex">> -> {ok, binary:decode_hex(Bin)};
+            <<"urlencode">> -> {ok, list_to_binary(uri_string:unquote(Bin))};
+            _ -> {error, nil}
+        end
+    catch
+        _:_ -> {error, nil}
+    end.
+
+b64_url(B) ->
+    binary:replace(binary:replace(B, <<"+">>, <<"-">>, [global]), <<"/">>, <<"_">>, [global]).
+
+b64_unurl(B) ->
+    binary:replace(binary:replace(B, <<"-">>, <<"+">>, [global]), <<"_">>, <<"/">>, [global]).
 
 %% Current date as YYYY-MM-DD.
 today() ->

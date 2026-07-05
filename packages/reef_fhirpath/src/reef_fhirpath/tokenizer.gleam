@@ -47,6 +47,20 @@ fn tokenize_helper(
     // Date/DateTime/Time literals: @2015-01-01, @2015-01-01T10:00:00Z, @T14:30
     "@" -> tokenize_datetime(input, pos, line, col, acc)
 
+    // Backtick-delimited identifier: `given`, FHIR.`Patient`
+    "`" -> {
+      let #(name, end_pos) = read_until_backtick(input, pos + 1, "")
+      let tok =
+        token.TokenWithPosition(
+          token.Identifier(name),
+          token.TokenPosition(line, col, pos),
+        )
+      tokenize_helper(input, end_pos, line, col + { end_pos - pos }, [
+        tok,
+        ..acc
+      ])
+    }
+
     // Single character tokens
     "+" -> {
       let tok =
@@ -388,6 +402,14 @@ fn read_datetime(input: String, pos: Int, acc: String) -> #(String, Int) {
         True -> read_datetime(input, pos + 1, acc <> char)
         False -> #(acc, pos)
       }
+  }
+}
+
+fn read_until_backtick(input: String, pos: Int, acc: String) -> #(String, Int) {
+  case string.slice(input, pos, 1) {
+    "" -> #(acc, pos)
+    "`" -> #(acc, pos + 1)
+    char -> read_until_backtick(input, pos + 1, acc <> char)
   }
 }
 
