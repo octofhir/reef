@@ -276,6 +276,11 @@ fn comparison(
   op: String,
 ) -> Result(Collection, EvaluationError) {
   case as_singleton(left), as_singleton(right) {
+    Ok(Some(value.Quantity(av, au))), Ok(Some(value.Quantity(bv, bu))) ->
+      case quantity_compare(av, au, bv, bu) {
+        Some(ord) -> Ok([value.Boolean(order_matches(ord, op))])
+        None -> Ok([])
+      }
     Ok(Some(lv)), Ok(Some(rv)) ->
       // Temporal values compare with precision semantics (indeterminate -> empty).
       case datetime.compare(lv, rv) {
@@ -347,6 +352,51 @@ fn string_compare(a: String, b: String) -> Order {
 @external(erlang, "erlang", "<")
 fn string_less_than(a: String, b: String) -> Bool
 
+// --- quantities ---
+
+/// Compare two quantities. Time units are converted to seconds; otherwise units
+/// must match after normalization, else the result is indeterminate (empty).
+/// Full UCUM conversion (mass, length, …) is not implemented.
+fn quantity_compare(
+  av: Float,
+  au: String,
+  bv: Float,
+  bu: String,
+) -> Option(Order) {
+  case unit_seconds(au), unit_seconds(bu) {
+    Ok(sa), Ok(sb) -> Some(float.compare(av *. sa, bv *. sb))
+    _, _ ->
+      case normalize_unit(au) == normalize_unit(bu) {
+        True -> Some(float.compare(av, bv))
+        False -> None
+      }
+  }
+}
+
+fn unit_seconds(unit: String) -> Result(Float, Nil) {
+  case normalize_unit(unit) {
+    "second" -> Ok(1.0)
+    "minute" -> Ok(60.0)
+    "hour" -> Ok(3600.0)
+    "day" -> Ok(86_400.0)
+    "week" -> Ok(604_800.0)
+    _ -> Error(Nil)
+  }
+}
+
+fn normalize_unit(unit: String) -> String {
+  case unit {
+    "second" | "seconds" | "s" -> "second"
+    "minute" | "minutes" | "min" -> "minute"
+    "hour" | "hours" | "h" -> "hour"
+    "day" | "days" | "d" -> "day"
+    "week" | "weeks" | "wk" -> "week"
+    "month" | "months" | "mo" -> "month"
+    "year" | "years" | "a" -> "year"
+    other -> other
+  }
+}
+
 // --- equality ---
 
 fn equality(
@@ -357,6 +407,13 @@ fn equality(
   case left, right {
     [], _ -> Ok([])
     _, [] -> Ok([])
+    // Quantities compare by unit (time units convert; incomparable -> empty).
+    [value.Quantity(av, au)], [value.Quantity(bv, bu)] ->
+      case quantity_compare(av, au, bv, bu) {
+        Some(Eq) -> Ok([value.Boolean(want_equal)])
+        Some(_) -> Ok([value.Boolean(!want_equal)])
+        None -> Ok([])
+      }
     // Two temporal singletons use precision semantics: an indeterminate
     // comparison (different precision, overlapping) yields empty.
     [lv], [rv] ->

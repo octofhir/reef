@@ -1,3 +1,4 @@
+import gleam/int
 import gleam/list
 import gleam/result
 import reef_fhirpath/ast.{type BinaryOperator, type Expression}
@@ -119,15 +120,19 @@ fn parse_primary(parser: Parser) -> Result(#(Expression, Parser), ParseError) {
           Ok(#(expr, advance(parser)))
         }
 
-        token.Integer(value) -> {
-          let expr = ast.IntegerLiteral(value)
-          Ok(#(expr, advance(parser)))
-        }
+        token.Integer(value) ->
+          parse_number_or_quantity(
+            advance(parser),
+            int.to_float(value),
+            ast.IntegerLiteral(value),
+          )
 
-        token.Decimal(value) -> {
-          let expr = ast.DecimalLiteral(value)
-          Ok(#(expr, advance(parser)))
-        }
+        token.Decimal(value) ->
+          parse_number_or_quantity(
+            advance(parser),
+            value,
+            ast.DecimalLiteral(value),
+          )
 
         token.Date(value) -> {
           let expr = ast.DateLiteral(value)
@@ -406,6 +411,48 @@ fn token_equals(a: Token, b: Token) -> Bool {
     token.RightBracket, token.RightBracket -> True
     token.Comma, token.Comma -> True
     _, _ -> False
+  }
+}
+
+/// A number literal may be followed by a unit to form a quantity: a quoted
+/// UCUM unit (`5 'mg'`) or a calendar-duration keyword (`5 days`). Otherwise it
+/// is a plain number.
+fn parse_number_or_quantity(
+  parser: Parser,
+  value: Float,
+  plain: Expression,
+) -> Result(#(Expression, Parser), ParseError) {
+  case peek_token(parser) {
+    Ok(token.TokenWithPosition(token.String(unit), _)) ->
+      Ok(#(ast.QuantityLiteral(value, unit), advance(parser)))
+    Ok(token.TokenWithPosition(token.Identifier(kw), _)) ->
+      case is_calendar_unit(kw) {
+        True -> Ok(#(ast.QuantityLiteral(value, kw), advance(parser)))
+        False -> Ok(#(plain, parser))
+      }
+    _ -> Ok(#(plain, parser))
+  }
+}
+
+fn is_calendar_unit(word: String) -> Bool {
+  case word {
+    "year"
+    | "years"
+    | "month"
+    | "months"
+    | "week"
+    | "weeks"
+    | "day"
+    | "days"
+    | "hour"
+    | "hours"
+    | "minute"
+    | "minutes"
+    | "second"
+    | "seconds"
+    | "millisecond"
+    | "milliseconds" -> True
+    _ -> False
   }
 }
 
