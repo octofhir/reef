@@ -89,6 +89,9 @@ fn do_evaluate(
     ast.Xor(left, right) -> evaluate_binary_op("xor", left, right, context)
     ast.Implies(left, right) ->
       evaluate_binary_op("implies", left, right, context)
+    ast.Concatenate(left, right) ->
+      evaluate_binary_op("concat", left, right, context)
+    ast.VariableRef(name) -> evaluate_variable(name, context)
     ast.Union(left, right) -> evaluate_binary_op("union", left, right, context)
     ast.In(left, right) -> evaluate_binary_op("in", left, right, context)
     ast.Contains(left, right) ->
@@ -133,6 +136,8 @@ pub fn evaluate_with_data(
 ) -> EvaluatorResult {
   case parser.parse_expression(expression_str) {
     Ok(expr) -> {
+      // Reset any variables defined by a previous evaluation.
+      let _ = clear_vars()
       let ctx =
         context.new_context(data)
         |> context.with_standard_functions
@@ -483,6 +488,10 @@ fn call_function(
     "convertsToDate", [] -> converts_to(focus, to_date)
     "convertsToDateTime", [] -> converts_to(focus, to_datetime)
     "convertsToTime", [] -> converts_to(focus, to_time)
+
+    // --- variables ---
+    "defineVariable", [name_expr, value_expr] ->
+      define_variable(focus, name_expr, value_expr, context)
 
     // --- reflection + sorting ---
     "type", [] -> Ok(list.map(focus, type_info))
@@ -1069,6 +1078,61 @@ fn type_name_of(expr: ast.Expression) -> String {
     ast.Identifier(n) -> n
     ast.PathExpression(base, n) -> type_name_of(base) <> "." <> n
     _ -> ""
+  }
+}
+
+// --- environment variables ---
+
+@external(erlang, "fhirpath_ffi", "put_var")
+fn ffi_put_var(name: String, value: Collection) -> Nil
+
+@external(erlang, "fhirpath_ffi", "get_var")
+fn ffi_get_var(name: String) -> Result(Collection, Nil)
+
+@external(erlang, "fhirpath_ffi", "clear_vars")
+fn clear_vars() -> Nil
+
+fn evaluate_variable(
+  name: String,
+  context: EvaluationContext,
+) -> EvaluatorResult {
+  case name {
+    "context" -> Ok([context.get_current(context)])
+    "resource" | "rootResource" -> Ok([context.get_root(context)])
+    "ucum" -> Ok([value.String("http://unitsofmeasure.org")])
+    "sct" -> Ok([value.String("http://snomed.info/sct")])
+    "loinc" -> Ok([value.String("http://loinc.org")])
+    _ ->
+      case ffi_get_var(name) {
+        Ok(collection) -> Ok(collection)
+        Error(_) ->
+          case context.get_variable(context, name) {
+            Ok(v) -> Ok([v])
+            Error(_) -> Error(error.unknown_variable(name))
+          }
+      }
+  }
+}
+
+/// defineVariable(name, valueExpr): bind a variable (visible to the rest of the
+/// expression) and pass the focus through unchanged.
+fn define_variable(
+  focus: Collection,
+  name_expr: ast.Expression,
+  value_expr: ast.Expression,
+  context: EvaluationContext,
+) -> EvaluatorResult {
+  case eval_single_string(name_expr, context) {
+    Ok(option.Some(name)) ->
+      case evaluate(value_expr, context) {
+        Ok(value_collection) -> {
+          let _ = ffi_put_var(name, value_collection)
+          Ok(focus)
+        }
+        Error(e) -> Error(e)
+      }
+    Ok(option.None) -> Ok(focus)
+    Error(e) -> Error(e)
   }
 }
 

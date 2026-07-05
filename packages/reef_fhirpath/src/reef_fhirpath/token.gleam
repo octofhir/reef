@@ -13,6 +13,8 @@ pub type Token {
 
   // Identifiers and Keywords
   Identifier(name: String)
+  // Environment variable reference: %name
+  Variable(name: String)
 
   // Operators - Mathematical
   Plus
@@ -38,6 +40,9 @@ pub type Token {
   Xor
   Implies
   Not
+
+  // Operators - String concatenation
+  Ampersand
 
   // Operators - Collection
   Pipe
@@ -89,6 +94,8 @@ pub fn token_to_string(token: Token) -> String {
     Time(value) -> "@" <> value
     Quantity(value, unit) -> string.inspect(value) <> " " <> unit
     Identifier(name) -> name
+    Variable(name) -> "%" <> name
+    Ampersand -> "&"
     Plus -> "+"
     Minus -> "-"
     Multiply -> "*"

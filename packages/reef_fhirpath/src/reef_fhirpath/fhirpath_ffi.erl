@@ -5,8 +5,34 @@
     regex_replace/3,
     math_ln/1,
     math_log/2,
-    math_exp/1
+    math_exp/1,
+    put_var/2,
+    get_var/1,
+    clear_vars/0
 ]).
+
+%% Variables set by defineVariable, scoped to a single evaluation. Stored in the
+%% process dictionary since evaluation is synchronous and single-process; cleared
+%% at the start of each top-level evaluation.
+put_var(Name, Value) ->
+    put({fhirpath_var, Name}, Value),
+    nil.
+
+get_var(Name) ->
+    case get({fhirpath_var, Name}) of
+        undefined -> {error, nil};
+        Value -> {ok, Value}
+    end.
+
+clear_vars() ->
+    lists:foreach(
+        fun
+            ({{fhirpath_var, _} = K, _}) -> erase(K);
+            (_) -> ok
+        end,
+        get()
+    ),
+    nil.
 
 %% FHIRPath matches(regex): true if the subject matches the (unanchored) regex.
 regex_match(Subject, Pattern) ->

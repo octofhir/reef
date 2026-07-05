@@ -50,6 +50,9 @@ pub fn apply_binary(
     "xor" -> logical(left, right, op)
     "implies" -> logical(left, right, op)
 
+    "concat" ->
+      Ok([value.String(as_concat_string(left) <> as_concat_string(right))])
+
     "union" -> Ok(union(left, right))
 
     "in" -> membership(left, right)
@@ -459,6 +462,20 @@ fn values_equal(a: FhirValue, b: FhirValue) -> Bool {
             _, _ -> a == b
           }
       }
+  }
+}
+
+/// `&` renders a singleton as a string, treating empty as "".
+fn as_concat_string(c: Collection) -> String {
+  case c {
+    [] -> ""
+    [value.String(s)] -> s
+    [value.Integer(i)] -> int.to_string(i)
+    [value.Decimal(f)] -> float.to_string(f)
+    [value.Boolean(True)] -> "true"
+    [value.Boolean(False)] -> "false"
+    [value.Date(s)] | [value.DateTime(s)] | [value.Time(s)] -> s
+    _ -> ""
   }
 }
 

@@ -155,6 +155,9 @@ fn parse_primary(parser: Parser) -> Result(#(Expression, Parser), ParseError) {
           parse_identifier_continuation(parser1, ast.Identifier(name))
         }
 
+        // Environment variable reference: %name
+        token.Variable(name) -> Ok(#(ast.VariableRef(name), advance(parser)))
+
         // Unary operators
         token.Plus -> {
           let parser1 = advance(parser)
@@ -457,6 +460,7 @@ fn token_to_binary_operator(tok: Token) -> Result(BinaryOperator, Nil) {
     token.Or -> Ok(ast.OrOp)
     token.Xor -> Ok(ast.XorOp)
     token.Implies -> Ok(ast.ImpliesOp)
+    token.Ampersand -> Ok(ast.ConcatOp)
     token.Pipe -> Ok(ast.UnionOp)
     token.Contains -> Ok(ast.ContainsOp)
     token.In -> Ok(ast.InOp)
@@ -490,6 +494,7 @@ fn binary_operator_to_expression(
     ast.OrOp -> ast.Or(left, right)
     ast.XorOp -> ast.Xor(left, right)
     ast.ImpliesOp -> ast.Implies(left, right)
+    ast.ConcatOp -> ast.Concatenate(left, right)
     ast.UnionOp -> ast.Union(left, right)
     ast.ContainsOp -> ast.Contains(left, right)
     ast.InOp -> ast.In(left, right)

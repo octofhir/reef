@@ -167,6 +167,26 @@ fn tokenize_helper(
         )
       tokenize_helper(input, pos + 1, line, col + 1, [tok, ..acc])
     }
+    "&" -> {
+      let tok =
+        token.TokenWithPosition(
+          token.Ampersand,
+          token.TokenPosition(line, col, pos),
+        )
+      tokenize_helper(input, pos + 1, line, col + 1, [tok, ..acc])
+    }
+    "%" -> {
+      let #(name, end_pos) = read_while(input, pos + 1, is_identifier_char)
+      let tok =
+        token.TokenWithPosition(
+          token.Variable(name),
+          token.TokenPosition(line, col, pos),
+        )
+      tokenize_helper(input, end_pos, line, col + { end_pos - pos }, [
+        tok,
+        ..acc
+      ])
+    }
     "." -> {
       let tok =
         token.TokenWithPosition(token.Dot, token.TokenPosition(line, col, pos))
@@ -369,6 +389,10 @@ fn read_datetime(input: String, pos: Int, acc: String) -> #(String, Int) {
         False -> #(acc, pos)
       }
   }
+}
+
+fn is_identifier_char(char: String) -> Bool {
+  is_alpha(char) || is_digit(char) || char == "_"
 }
 
 fn is_datetime_char(char: String) -> Bool {

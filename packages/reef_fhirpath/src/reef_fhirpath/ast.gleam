@@ -55,6 +55,12 @@ pub type Expression {
   Xor(left: Expression, right: Expression)
   Implies(left: Expression, right: Expression)
 
+  // String concatenation (empty operands treated as "")
+  Concatenate(left: Expression, right: Expression)
+
+  // Environment variable reference: %name
+  VariableRef(name: String)
+
   // String/Collection operations
   Union(left: Expression, right: Expression)
   Contains(left: Expression, right: Expression)
@@ -99,6 +105,7 @@ pub type BinaryOperator {
   ImpliesOp
 
   // String/Collection
+  ConcatOp
   UnionOp
   ContainsOp
   InOp
@@ -119,8 +126,8 @@ pub fn binary_op_precedence(op: BinaryOperator) -> Int {
     // Multiplicative (highest precedence for binary ops)
     Multiply | Divide | Div | Mod -> 12
 
-    // Additive
-    Add | Subtract -> 11
+    // Additive + string concatenation
+    Add | Subtract | ConcatOp -> 11
 
     // Type operators
     IsOp | AsOp -> 10
@@ -317,6 +324,13 @@ pub fn expression_to_string(expr: Expression) -> String {
       <> expression_to_string(right)
       <> ")"
 
+    Concatenate(left, right) ->
+      "("
+      <> expression_to_string(left)
+      <> " & "
+      <> expression_to_string(right)
+      <> ")"
+    VariableRef(name) -> "%" <> name
     Union(left, right) ->
       "("
       <> expression_to_string(left)
