@@ -24,6 +24,7 @@ pub type TestCase {
     name: String,
     expression: String,
     inputfile: Option(String),
+    inline_input: Option(FhirValue),
     expected: List(String),
     has_complex_expected: Bool,
     expect_error: Bool,
@@ -133,7 +134,10 @@ fn run_case(dir: String, tc: TestCase) -> Outcome {
   case tc.has_complex_expected {
     True -> Skip
     False -> {
-      let resource = load_input(dir, tc.inputfile)
+      let resource = case tc.inline_input {
+        option.Some(v) -> v
+        option.None -> load_input(dir, tc.inputfile)
+      }
       case reef_fhirpath.evaluate(tc.expression, resource), tc.expect_error {
         Error(_), True -> Pass
         Ok(_), True -> Fail("expected an error")
@@ -212,7 +216,12 @@ fn case_decoder() -> decode.Decoder(TestCase) {
     option.None,
     decode.optional(decode.string),
   )
-  use expect_error <- decode.optional_field("expecterror", False, decode.bool)
+  use inline_input <- decode.optional_field(
+    "input",
+    option.None,
+    decode.optional(fjson.value_decoder()),
+  )
+  use expect_error <- decode.optional_field("expectError", False, decode.bool)
   use expected <- decode.optional_field(
     "expected",
     [],
@@ -223,6 +232,7 @@ fn case_decoder() -> decode.Decoder(TestCase) {
     name: name,
     expression: expression,
     inputfile: inputfile,
+    inline_input: inline_input,
     expected: expected,
     has_complex_expected: has_complex,
     expect_error: expect_error,

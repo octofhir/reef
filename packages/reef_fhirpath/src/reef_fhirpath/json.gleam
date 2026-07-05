@@ -14,6 +14,12 @@ pub fn parse(input: String) -> Result(FhirValue, String) {
   |> result.map_error(fn(_) { "invalid JSON" })
 }
 
+/// A decoder from arbitrary JSON into a FhirValue tree, for callers that need to
+/// decode an embedded resource (e.g. an inline test input) rather than a string.
+pub fn value_decoder() -> Decoder(FhirValue) {
+  decoder()
+}
+
 fn decoder() -> Decoder(FhirValue) {
   decode.recursive(fn() {
     decode.one_of(decode.bool |> decode.map(value.Boolean), [
