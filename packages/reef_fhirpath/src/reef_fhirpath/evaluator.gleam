@@ -402,6 +402,17 @@ fn call_function(
         Ok(kept) -> Ok([value.Boolean(list.length(kept) == list.length(focus))])
         Error(e) -> Error(e)
       }
+    "repeat", [projection] ->
+      repeat_focus(focus, projection, True, context)
+    "repeatAll", [projection] ->
+      repeat_focus(focus, projection, False, context)
+    "aggregate", [agg] -> aggregate_focus(focus, agg, option.None, context)
+    "aggregate", [agg, init] ->
+      case evaluate(init, context) {
+        Ok(init_val) ->
+          aggregate_focus(focus, agg, list.first(init_val) |> option.from_result, context)
+        Error(e) -> Error(e)
+      }
 
     // --- string functions ---
     "length", [] ->
@@ -512,6 +523,11 @@ fn call_function(
     "combine", [other] ->
       case evaluate(other, context) {
         Ok(rhs) -> Ok(list.append(focus, rhs))
+        Error(e) -> Error(e)
+      }
+    "union", [other] ->
+      case evaluate(other, context) {
+        Ok(rhs) -> Ok(distinct(list.append(focus, rhs)))
         Error(e) -> Error(e)
       }
     "intersect", [other] ->
@@ -680,6 +696,126 @@ fn item_context(
 ) -> EvaluationContext {
   context.create_nested_context(context, item)
   |> context.with_iteration(item, index)
+}
+
+/// `aggregate(agg [, init])`: fold `agg` over the focus, threading the running
+/// value through `$total` while `$this`/`$index` iterate the collection.
+fn aggregate_focus(
+  focus: Collection,
+  agg: ast.Expression,
+  initial: option.Option(FhirValue),
+  context: EvaluationContext,
+) -> EvaluatorResult {
+  aggregate_loop(focus, agg, initial, 0, context)
+}
+
+fn aggregate_loop(
+  items: Collection,
+  agg: ast.Expression,
+  total: option.Option(FhirValue),
+  index: Int,
+  context: EvaluationContext,
+) -> EvaluatorResult {
+  case items {
+    [] ->
+      case total {
+        option.Some(v) -> Ok([v])
+        option.None -> Ok([])
+      }
+    [item, ..rest] -> {
+      let ctx = item_context(context, item, index) |> context.with_total(total)
+      case evaluate(agg, ctx) {
+        Ok(result) ->
+          aggregate_loop(
+            rest,
+            agg,
+            list.first(result) |> option.from_result,
+            index + 1,
+            context,
+          )
+        Error(e) -> Error(e)
+      }
+    }
+  }
+}
+
+/// `repeat(projection)` / `repeatAll(projection)`: transitive closure of the
+/// projection over the focus. `dedup` (repeat) drops items already seen and
+/// terminates at a fixpoint; `repeatAll` keeps every item and relies on the
+/// fuel guard to reject non-terminating projections.
+fn repeat_focus(
+  focus: Collection,
+  projection: ast.Expression,
+  dedup: Bool,
+  context: EvaluationContext,
+) -> EvaluatorResult {
+  let frontier = case dedup {
+    True -> distinct(focus)
+    False -> focus
+  }
+  // `repeat` returns only the projected items, never the seed focus, so the
+  // result starts empty while `seen` (for dedup) tracks the seed too.
+  repeat_loop(frontier, projection, dedup, [], frontier, context, 1000)
+}
+
+fn repeat_loop(
+  frontier: Collection,
+  projection: ast.Expression,
+  dedup: Bool,
+  result: Collection,
+  seen: Collection,
+  context: EvaluationContext,
+  fuel: Int,
+) -> EvaluatorResult {
+  case fuel <= 0 {
+    True ->
+      Error(error.runtime_error(
+        "repeat: iteration limit exceeded (possible infinite projection)",
+        "function call",
+      ))
+    False ->
+      case frontier {
+        [] -> Ok(result)
+        _ ->
+          case project_all(frontier, projection, context) {
+            Error(e) -> Error(e)
+            Ok(outputs) -> {
+              let next = case dedup {
+                True ->
+                  distinct(list.filter(outputs, fn(v) { !list.contains(seen, v) }))
+                False -> outputs
+              }
+              case next {
+                [] -> Ok(result)
+                _ ->
+                  repeat_loop(
+                    next,
+                    projection,
+                    dedup,
+                    list.append(result, next),
+                    list.append(seen, next),
+                    context,
+                    fuel - 1,
+                  )
+              }
+            }
+          }
+      }
+  }
+}
+
+/// Evaluate `projection` against every item and concatenate the results.
+fn project_all(
+  items: Collection,
+  projection: ast.Expression,
+  context: EvaluationContext,
+) -> EvaluatorResult {
+  fold_items(items, [], fn(acc, item, index) {
+    case evaluate(projection, item_context(context, item, index)) {
+      Ok(result) -> Ok(list.append(acc, result))
+      Error(e) -> Error(e)
+    }
+  })
 }
 
 fn fold_items(
@@ -1181,6 +1317,23 @@ fn evaluate_variable(
   context: EvaluationContext,
 ) -> EvaluatorResult {
   case name {
+    // Iteration variables. `$this` falls back to the current focus when no
+    // iteration is active (e.g. a top-level `$this`).
+    "$this" ->
+      case context.get_this(context) {
+        option.Some(v) -> Ok([v])
+        option.None -> Ok([context.get_current(context)])
+      }
+    "$index" ->
+      case context.get_index(context) {
+        option.Some(i) -> Ok([value.Integer(i)])
+        option.None -> Ok([])
+      }
+    "$total" ->
+      case context.get_total(context) {
+        option.Some(v) -> Ok([v])
+        option.None -> Ok([])
+      }
     "context" -> Ok([context.get_current(context)])
     "resource" | "rootResource" -> Ok([context.get_root(context)])
     "ucum" -> Ok([value.String("http://unitsofmeasure.org")])

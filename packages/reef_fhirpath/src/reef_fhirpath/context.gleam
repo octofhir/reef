@@ -18,6 +18,8 @@ pub type EvaluationContext {
     // Iteration context for loops and filters
     this_binding: Option(FhirValue),
     index_binding: Option(Int),
+    // Accumulator for aggregate()
+    total_binding: Option(FhirValue),
     // Function resolution
     functions: Dict(String, Function),
     // Debugging/tracing
@@ -36,6 +38,7 @@ pub fn new_context(root: FhirValue) -> EvaluationContext {
     variables: dict.new(),
     this_binding: option.None,
     index_binding: option.None,
+    total_binding: option.None,
     functions: dict.new(),
     trace_enabled: False,
     call_stack: [],
@@ -119,6 +122,19 @@ pub fn get_this(context: EvaluationContext) -> Option(FhirValue) {
 /// Get the current $index binding
 pub fn get_index(context: EvaluationContext) -> Option(Int) {
   context.index_binding
+}
+
+/// Bind the aggregate() accumulator ($total)
+pub fn with_total(
+  context: EvaluationContext,
+  total: Option(FhirValue),
+) -> EvaluationContext {
+  EvaluationContext(..context, total_binding: total)
+}
+
+/// Get the current $total binding
+pub fn get_total(context: EvaluationContext) -> Option(FhirValue) {
+  context.total_binding
 }
 
 /// Clear iteration bindings
@@ -252,6 +268,7 @@ pub fn create_nested_context(
     variables: parent.variables,
     this_binding: parent.this_binding,
     index_binding: parent.index_binding,
+    total_binding: parent.total_binding,
     functions: parent.functions,
     trace_enabled: parent.trace_enabled,
     call_stack: parent.call_stack,

@@ -201,6 +201,21 @@ fn tokenize_helper(
         ..acc
       ])
     }
+    // Special iteration variables: $this, $index, $total. Tokenised as a
+    // Variable keeping the leading `$` so the evaluator can distinguish them
+    // from `%`-prefixed environment variables.
+    "$" -> {
+      let #(name, end_pos) = read_while(input, pos + 1, is_identifier_char)
+      let tok =
+        token.TokenWithPosition(
+          token.Variable("$" <> name),
+          token.TokenPosition(line, col, pos),
+        )
+      tokenize_helper(input, end_pos, line, col + { end_pos - pos }, [
+        tok,
+        ..acc
+      ])
+    }
     "." -> {
       let tok =
         token.TokenWithPosition(token.Dot, token.TokenPosition(line, col, pos))
