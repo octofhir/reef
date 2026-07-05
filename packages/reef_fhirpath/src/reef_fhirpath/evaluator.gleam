@@ -1518,7 +1518,11 @@ fn value_type_name(v: FhirValue) -> String {
     value.DateTime(_) -> "datetime"
     value.Time(_) -> "time"
     value.Quantity(_, _) -> "quantity"
-    value.Object(_) -> "object"
+    value.Object(props) ->
+      case dict.get(props, "resourceType") {
+        Ok(value.String(rt)) -> string.lowercase(rt)
+        _ -> "object"
+      }
     value.Array(_) -> "array"
     value.Null -> "null"
     value.Empty -> "empty"

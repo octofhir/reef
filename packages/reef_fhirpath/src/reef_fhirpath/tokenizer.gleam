@@ -314,10 +314,18 @@ fn read_string_content(input: String, pos: Int, acc: String) -> #(String, Int) {
     "\\" -> {
       case string.slice(input, pos + 1, 1) {
         "'" -> read_string_content(input, pos + 2, acc <> "'")
+        "\"" -> read_string_content(input, pos + 2, acc <> "\"")
+        "`" -> read_string_content(input, pos + 2, acc <> "`")
+        "/" -> read_string_content(input, pos + 2, acc <> "/")
         "\\" -> read_string_content(input, pos + 2, acc <> "\\")
         "n" -> read_string_content(input, pos + 2, acc <> "\n")
         "t" -> read_string_content(input, pos + 2, acc <> "\t")
         "r" -> read_string_content(input, pos + 2, acc <> "\r")
+        "f" -> read_string_content(input, pos + 2, acc <> "\u{000C}")
+        "u" -> {
+          let hex = string.slice(input, pos + 2, 4)
+          read_string_content(input, pos + 6, acc <> unicode_escape(hex))
+        }
         char -> read_string_content(input, pos + 2, acc <> char)
       }
     }
@@ -402,6 +410,19 @@ fn read_datetime(input: String, pos: Int, acc: String) -> #(String, Int) {
         True -> read_datetime(input, pos + 1, acc <> char)
         False -> #(acc, pos)
       }
+  }
+}
+
+/// Convert 4 hex digits (from `\uXXXX`) to the corresponding character. Falls
+/// back to the literal text if the escape is malformed.
+fn unicode_escape(hex: String) -> String {
+  case int.base_parse(hex, 16) {
+    Ok(code) ->
+      case string.utf_codepoint(code) {
+        Ok(cp) -> string.from_utf_codepoints([cp])
+        Error(_) -> "\\u" <> hex
+      }
+    Error(_) -> "\\u" <> hex
   }
 }
 
