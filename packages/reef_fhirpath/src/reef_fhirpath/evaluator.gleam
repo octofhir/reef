@@ -9,6 +9,7 @@ import gleam/string
 import reef_fhirpath/ast
 import reef_fhirpath/context.{type EvaluationContext}
 import reef_fhirpath/datetime.{type Temporal}
+import reef_fhirpath/model
 import reef_fhirpath/error.{type EvaluationError}
 import reef_fhirpath/indexing
 import reef_fhirpath/navigation
@@ -134,6 +135,16 @@ pub fn evaluate_with_data(
   expression_str: String,
   data: FhirValue,
 ) -> EvaluatorResult {
+  evaluate_with_model(expression_str, data, model.empty())
+}
+
+/// Evaluate an expression against `data`, using `provider` for type-aware
+/// navigation (choice types, declared primitive types, `is`/`as`/`ofType`).
+pub fn evaluate_with_model(
+  expression_str: String,
+  data: FhirValue,
+  provider: model.ModelProvider,
+) -> EvaluatorResult {
   case parser.parse_expression(expression_str) {
     Ok(expr) -> {
       // Reset any variables defined by a previous evaluation.
@@ -141,6 +152,7 @@ pub fn evaluate_with_data(
       let ctx =
         context.new_context(data)
         |> context.with_standard_functions
+        |> context.with_model(provider)
       evaluate(expr, ctx)
     }
     Error(parse_error) ->
@@ -234,34 +246,6 @@ fn evaluate_identifier(
   context: EvaluationContext,
 ) -> EvaluatorResult {
   navigation.navigate_identifier(name, context)
-}
-
-fn extract_property_from_current(
-  property: String,
-  context: EvaluationContext,
-) -> EvaluatorResult {
-  let current = context.get_current(context)
-  case current {
-    value.Object(properties) ->
-      case dict.get(properties, property) {
-        Ok(prop_value) -> Ok([prop_value])
-        Error(_) -> Ok([])
-        // Property not found returns empty (FHIRPath semantics)
-      }
-    value.Array(items) -> {
-      // For arrays, extract property from each item
-      let extracted =
-        list.filter_map(items, fn(item) {
-          case item {
-            value.Object(props) -> dict.get(props, property)
-            _ -> Error(Nil)
-          }
-        })
-      Ok(extracted)
-    }
-    _ -> Ok([])
-    // Non-object current returns empty
-  }
 }
 
 fn evaluate_path(
@@ -1839,6 +1823,7 @@ fn value_type_name(v: FhirValue) -> String {
     value.Array(_) -> "array"
     value.Null -> "null"
     value.Empty -> "empty"
+    value.Typed(inner, _) -> value_type_name(inner)
   }
 }
 

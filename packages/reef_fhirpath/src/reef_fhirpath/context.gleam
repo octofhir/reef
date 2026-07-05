@@ -1,6 +1,7 @@
 import gleam/dict.{type Dict}
 import gleam/option.{type Option}
 import reef_fhirpath/error.{type EvaluationError}
+import reef_fhirpath/model.{type ModelProvider}
 import reef_fhirpath/value.{type Collection, type FhirValue}
 
 /// Function type for FHIRPath built-in functions
@@ -22,6 +23,8 @@ pub type EvaluationContext {
     total_binding: Option(FhirValue),
     // Function resolution
     functions: Dict(String, Function),
+    // FHIR model for type-aware navigation (default: empty / no FHIR knowledge)
+    model: ModelProvider,
     // Debugging/tracing
     trace_enabled: Bool,
     call_stack: List(String),
@@ -40,6 +43,7 @@ pub fn new_context(root: FhirValue) -> EvaluationContext {
     index_binding: option.None,
     total_binding: option.None,
     functions: dict.new(),
+    model: model.empty(),
     trace_enabled: False,
     call_stack: [],
   )
@@ -59,6 +63,19 @@ pub fn with_tracing(
   enabled: Bool,
 ) -> EvaluationContext {
   EvaluationContext(..context, trace_enabled: enabled)
+}
+
+/// Inject a FHIR model provider for type-aware evaluation.
+pub fn with_model(
+  context: EvaluationContext,
+  provider: ModelProvider,
+) -> EvaluationContext {
+  EvaluationContext(..context, model: provider)
+}
+
+/// The context's model provider.
+pub fn get_model(context: EvaluationContext) -> ModelProvider {
+  context.model
 }
 
 // Variable management
@@ -270,6 +287,7 @@ pub fn create_nested_context(
     index_binding: parent.index_binding,
     total_binding: parent.total_binding,
     functions: parent.functions,
+    model: parent.model,
     trace_enabled: parent.trace_enabled,
     call_stack: parent.call_stack,
   )

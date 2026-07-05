@@ -63,6 +63,7 @@ pub fn to_simple_json(fhir_value: FhirValue) -> SimpleJson {
     value.Array(items) -> JsonArray(list.map(items, to_simple_json))
     value.Null -> JsonNull
     value.Empty -> JsonNull
+    value.Typed(inner, _) -> to_simple_json(inner)
   }
 }
 

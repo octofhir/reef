@@ -2,8 +2,10 @@ import gleam/dict.{type Dict}
 import gleam/float
 import gleam/int
 import gleam/list
+import gleam/option.{type Option}
 import gleam/result
 import gleam/string
+import reef_fhirpath/model.{type TypeInfo}
 
 /// Core FHIR value types for FHIRPath evaluation
 pub type FhirValue {
@@ -15,7 +17,7 @@ pub type FhirValue {
   Date(String)
   // ISO 8601 date
   DateTime(String)
-  // ISO 8601 datetime  
+  // ISO 8601 datetime
   Time(String)
 
   // ISO 8601 time
@@ -29,6 +31,31 @@ pub type FhirValue {
   // Special values
   Null
   Empty
+
+  // A value carrying a declared FHIR TypeInfo (e.g. a String that is really a
+  // FHIR `code`). Transparent to structural operations via `untag`.
+  Typed(inner: FhirValue, type_info: TypeInfo)
+}
+
+/// Strip any TypeInfo tag, yielding the plain structural value. Idempotent.
+pub fn untag(value: FhirValue) -> FhirValue {
+  case value {
+    Typed(inner, _) -> untag(inner)
+    _ -> value
+  }
+}
+
+/// Attach a TypeInfo tag, replacing any existing one and never double-wrapping.
+pub fn tag(value: FhirValue, type_info: TypeInfo) -> FhirValue {
+  Typed(untag(value), type_info)
+}
+
+/// The declared TypeInfo of a value, if it carries one.
+pub fn type_of(value: FhirValue) -> Option(TypeInfo) {
+  case value {
+    Typed(_, type_info) -> option.Some(type_info)
+    _ -> option.None
+  }
 }
 
 /// Collection type for FHIRPath evaluation
@@ -127,6 +154,7 @@ pub fn get_type(value: FhirValue) -> String {
     Array(_) -> "Array"
     Null -> "Null"
     Empty -> "Empty"
+    Typed(inner, _) -> get_type(inner)
   }
 }
 
