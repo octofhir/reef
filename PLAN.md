@@ -140,7 +140,7 @@ CI, `reef fhirpath '<expr>' file.json` works from the CLI.
     `ofType`, `children`/`descendants`, `trim`/`split`/`join`,
     `toChars` variants, date/time arithmetic + `today()`/`now()`.
   - ☑ Conformance harness (`just conformance` over `test-cases/*.json`).
-    **Currently 800/1103 (72%) runnable pass.** Landed via it: `@` date/time
+    **Currently 815/1103 (73%) runnable pass.** Landed via it: `@` date/time
     literals, `N.method()` tokenizing, `//`+`/* */` comments, ~55 functions
     (string/math/conversion/collection/date-component/tree/`type`/`sort`/
     date-conversions/`ofType`/`today`/`now`), `~`/`!~` equivalence, `&` concat,
