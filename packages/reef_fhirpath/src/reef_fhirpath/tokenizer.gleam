@@ -140,9 +140,25 @@ fn tokenize_helper(
             )
           tokenize_helper(input, pos + 2, line, col + 2, [tok, ..acc])
         }
+        "~" -> {
+          let tok =
+            token.TokenWithPosition(
+              token.NotEquivalent,
+              token.TokenPosition(line, col, pos),
+            )
+          tokenize_helper(input, pos + 2, line, col + 2, [tok, ..acc])
+        }
         _ ->
           Error(UnexpectedCharacter("!", token.TokenPosition(line, col, pos)))
       }
+    }
+    "~" -> {
+      let tok =
+        token.TokenWithPosition(
+          token.Equivalent,
+          token.TokenPosition(line, col, pos),
+        )
+      tokenize_helper(input, pos + 1, line, col + 1, [tok, ..acc])
     }
     "." -> {
       let tok =

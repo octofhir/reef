@@ -71,6 +71,10 @@ fn do_evaluate(
     ast.Equal(left, right) -> evaluate_binary_op("equal", left, right, context)
     ast.NotEqual(left, right) ->
       evaluate_binary_op("not_equal", left, right, context)
+    ast.Equivalent(left, right) ->
+      evaluate_binary_op("equivalent", left, right, context)
+    ast.NotEquivalent(left, right) ->
+      evaluate_binary_op("not_equivalent", left, right, context)
     ast.LessThan(left, right) ->
       evaluate_binary_op("less_than", left, right, context)
     ast.LessThanOrEqual(left, right) ->

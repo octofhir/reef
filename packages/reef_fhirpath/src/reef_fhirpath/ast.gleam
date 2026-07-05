@@ -42,6 +42,8 @@ pub type Expression {
   // Comparison
   Equal(left: Expression, right: Expression)
   NotEqual(left: Expression, right: Expression)
+  Equivalent(left: Expression, right: Expression)
+  NotEquivalent(left: Expression, right: Expression)
   LessThan(left: Expression, right: Expression)
   LessThanOrEqual(left: Expression, right: Expression)
   GreaterThan(left: Expression, right: Expression)
@@ -83,6 +85,8 @@ pub type BinaryOperator {
   // Comparison
   Eq
   Ne
+  Equiv
+  NotEquiv
   Lt
   Le
   Gt
@@ -128,7 +132,7 @@ pub fn binary_op_precedence(op: BinaryOperator) -> Int {
     Lt | Le | Gt | Ge -> 9
 
     // Equality
-    Eq | Ne -> 8
+    Eq | Ne | Equiv | NotEquiv -> 8
 
     // Membership
     InOp | ContainsOp -> 7
@@ -243,6 +247,18 @@ pub fn expression_to_string(expr: Expression) -> String {
       "("
       <> expression_to_string(left)
       <> " = "
+      <> expression_to_string(right)
+      <> ")"
+    Equivalent(left, right) ->
+      "("
+      <> expression_to_string(left)
+      <> " ~ "
+      <> expression_to_string(right)
+      <> ")"
+    NotEquivalent(left, right) ->
+      "("
+      <> expression_to_string(left)
+      <> " !~ "
       <> expression_to_string(right)
       <> ")"
     NotEqual(left, right) ->

@@ -15,6 +15,7 @@ import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/order.{type Order, Eq, Gt, Lt}
+import gleam/string
 import reef_fhirpath/error.{type EvaluationError}
 import reef_fhirpath/value.{type Collection, type FhirValue}
 
@@ -35,6 +36,9 @@ pub fn apply_binary(
 
     "equal" -> equality(left, right, True)
     "not_equal" -> equality(left, right, False)
+
+    "equivalent" -> Ok([value.Boolean(equivalent(left, right))])
+    "not_equivalent" -> Ok([value.Boolean(!equivalent(left, right))])
 
     "less_than" -> comparison(left, right, op)
     "less_or_equal" -> comparison(left, right, op)
@@ -364,6 +368,81 @@ fn collections_equal(a: Collection, b: Collection) -> Bool {
     True ->
       list.zip(a, b)
       |> list.all(fn(pair) { values_equal(pair.0, pair.1) })
+  }
+}
+
+/// FHIRPath `~`: collections are equivalent when they have the same items in
+/// any order (empty ~ empty is true). Item equivalence is looser than equality:
+/// strings compare case- and whitespace-insensitively; Integer/Decimal by value.
+fn equivalent(left: Collection, right: Collection) -> Bool {
+  case list.length(left) == list.length(right) {
+    False -> False
+    True -> multiset_equivalent(left, right)
+  }
+}
+
+fn multiset_equivalent(left: Collection, right: Collection) -> Bool {
+  case left {
+    [] -> True
+    [x, ..rest] ->
+      case remove_first_equivalent(x, right, []) {
+        Ok(remaining) -> multiset_equivalent(rest, remaining)
+        Error(_) -> False
+      }
+  }
+}
+
+fn remove_first_equivalent(
+  x: FhirValue,
+  items: Collection,
+  seen: Collection,
+) -> Result(Collection, Nil) {
+  case items {
+    [] -> Error(Nil)
+    [y, ..rest] ->
+      case value_equivalent(x, y) {
+        True -> Ok(list.append(list.reverse(seen), rest))
+        False -> remove_first_equivalent(x, rest, [y, ..seen])
+      }
+  }
+}
+
+fn value_equivalent(a: FhirValue, b: FhirValue) -> Bool {
+  case a, b {
+    value.String(x), value.String(y) -> norm_string(x) == norm_string(y)
+    _, _ ->
+      case to_num(a), to_num(b) {
+        Ok(na), Ok(nb) -> to_float(na) == to_float(nb)
+        _, _ -> values_equal(a, b)
+      }
+  }
+}
+
+/// Lowercase and collapse internal whitespace for string equivalence.
+fn norm_string(s: String) -> String {
+  s
+  |> string.lowercase
+  |> string.split(" ")
+  |> list.filter(fn(w) { w != "" })
+  |> list.map(string.trim)
+  |> collapse_join
+}
+
+fn collapse_join(words: List(String)) -> String {
+  case words {
+    [] -> ""
+    _ -> join_words(words, "")
+  }
+}
+
+fn join_words(words: List(String), acc: String) -> String {
+  case words {
+    [] -> acc
+    [w, ..rest] ->
+      case acc {
+        "" -> join_words(rest, w)
+        _ -> join_words(rest, acc <> " " <> w)
+      }
   }
 }
 

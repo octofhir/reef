@@ -25,6 +25,8 @@ pub type Token {
   // Operators - Comparison
   Equal
   NotEqual
+  Equivalent
+  NotEquivalent
   LessThan
   LessThanOrEqual
   GreaterThan
@@ -95,6 +97,8 @@ pub fn token_to_string(token: Token) -> String {
     Mod -> "mod"
     Equal -> "="
     NotEqual -> "!="
+    Equivalent -> "~"
+    NotEquivalent -> "!~"
     LessThan -> "<"
     LessThanOrEqual -> "<="
     GreaterThan -> ">"
