@@ -1,13 +1,15 @@
 //// reef_schema — FHIR resource validation against StructureDefinitions.
 ////
-//// Distil a StructureDefinition into a compact `Schema`, then validate a
-//// resource against it (resource type, required elements, top-level
-//// cardinality, primitive types, unknown elements). Ideas from
+//// Distil a StructureDefinition into a nested `Schema` (a FHIRSchema: element
+//// tree with backbone nesting + choice expansion), then validate a resource
+//// against it (resource type, required elements, cardinality, primitive
+//// types, choice fields, patterns, unknown elements) at every depth. Named
+//// complex types are validated by recursing through a `Resolver`. Ideas from
 //// octofhir/fhirschema.
 
 import reef_fhirpath/json as fjson
 import reef_schema/schema.{type Schema}
-import reef_schema/validate.{type Issue}
+import reef_schema/validate.{type Issue, type Resolver}
 
 pub type ValidationError {
   BadSchema(String)
@@ -38,6 +40,19 @@ pub fn validate_against(
   case schema.parse(sd_json) {
     Ok(sch) -> validate_json(sch, resource_json)
     Error(e) -> Error(BadSchema(e))
+  }
+}
+
+/// Validate a resource JSON string against a parsed schema, recursing into
+/// named complex types via `resolver` (e.g. one backed by reef_canonical).
+pub fn validate_json_with(
+  sch: Schema,
+  resource_json: String,
+  resolver: Resolver,
+) -> Result(List(Issue), ValidationError) {
+  case fjson.parse(resource_json) {
+    Ok(resource) -> Ok(validate.validate_with(sch, resource, resolver))
+    Error(e) -> Error(BadResource(e))
   }
 }
 

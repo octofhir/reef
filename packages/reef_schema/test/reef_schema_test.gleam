@@ -1,6 +1,8 @@
 import gleeunit
 import gleeunit/should
+import reef_fhirpath/json as fjson
 import reef_schema
+import reef_schema/schema
 import reef_schema/validate
 
 pub fn main() {
@@ -76,4 +78,106 @@ pub fn unknown_element_is_warning_not_error_test() {
   errors(r) |> should.equal([])
   let assert Ok(issues) = reef_schema.validate_against(patient_sd, r)
   reef_schema.is_valid(issues) |> should.be_true
+}
+
+// A richer SD exercising backbone nesting, choice[x] and a pattern.
+//   Patient.contact (0..*) BackboneElement with a required
+//     Patient.contact.relationship code and a Patient.contact.name HumanName.
+//   Patient.deceased[x] : boolean | dateTime  (choice)
+//   Patient.maritalStatus with a fixed `code` inside (pattern demo omitted;
+//     we test the choice + backbone here).
+const rich_sd = "{
+  \"resourceType\": \"StructureDefinition\",
+  \"type\": \"Patient\",
+  \"kind\": \"resource\",
+  \"url\": \"http://hl7.org/fhir/StructureDefinition/Patient\",
+  \"snapshot\": { \"element\": [
+    { \"path\": \"Patient\", \"min\": 0, \"max\": \"*\" },
+    { \"path\": \"Patient.active\", \"min\": 0, \"max\": \"1\", \"type\": [{\"code\":\"boolean\"}] },
+    { \"path\": \"Patient.deceased[x]\", \"min\": 0, \"max\": \"1\", \"type\": [{\"code\":\"boolean\"},{\"code\":\"dateTime\"}] },
+    { \"path\": \"Patient.name\", \"min\": 0, \"max\": \"*\", \"type\": [{\"code\":\"HumanName\"}] },
+    { \"path\": \"Patient.contact\", \"min\": 0, \"max\": \"*\", \"type\": [{\"code\":\"BackboneElement\"}] },
+    { \"path\": \"Patient.contact.relationship\", \"min\": 1, \"max\": \"1\", \"type\": [{\"code\":\"code\"}] },
+    { \"path\": \"Patient.contact.gender\", \"min\": 0, \"max\": \"1\", \"type\": [{\"code\":\"code\"}] }
+  ] }
+}"
+
+// A minimal HumanName complex type, for resolver-based recursion.
+const human_name_sd = "{
+  \"resourceType\": \"StructureDefinition\",
+  \"type\": \"HumanName\",
+  \"kind\": \"complex-type\",
+  \"url\": \"http://hl7.org/fhir/StructureDefinition/HumanName\",
+  \"snapshot\": { \"element\": [
+    { \"path\": \"HumanName\", \"min\": 0, \"max\": \"*\" },
+    { \"path\": \"HumanName.family\", \"min\": 0, \"max\": \"1\", \"type\": [{\"code\":\"string\"}] },
+    { \"path\": \"HumanName.given\", \"min\": 0, \"max\": \"*\", \"type\": [{\"code\":\"string\"}] }
+  ] }
+}"
+
+fn rich_errors(json: String) -> List(validate.Issue) {
+  let assert Ok(sch) = schema.parse(rich_sd)
+  let assert Ok(resource) = fjson.parse(json)
+  filter_errors(validate.validate(sch, resource))
+}
+
+pub fn choice_valid_test() {
+  let r = "{\"resourceType\":\"Patient\",\"deceasedBoolean\":true}"
+  rich_errors(r) |> should.equal([])
+}
+
+pub fn choice_wrong_type_test() {
+  // deceasedBoolean must be boolean, given a string
+  let r = "{\"resourceType\":\"Patient\",\"deceasedDateTime\":\"2020-01-01\"}"
+  rich_errors(r) |> should.equal([])
+  let r2 = "{\"resourceType\":\"Patient\",\"deceasedBoolean\":\"nope\"}"
+  let assert [issue] = rich_errors(r2)
+  issue.path |> should.equal("Patient.deceasedBoolean")
+}
+
+pub fn backbone_missing_required_child_test() {
+  // contact present but its required `relationship` is missing
+  let r = "{\"resourceType\":\"Patient\",\"contact\":[{\"gender\":\"female\"}]}"
+  let assert [issue] = rich_errors(r)
+  issue.path |> should.equal("Patient.contact.relationship")
+}
+
+pub fn backbone_child_wrong_type_test() {
+  let r =
+    "{\"resourceType\":\"Patient\",\"contact\":[{\"relationship\":\"parent\",\"gender\":42}]}"
+  let assert [issue] = rich_errors(r)
+  issue.path |> should.equal("Patient.contact.gender")
+}
+
+pub fn backbone_child_cardinality_test() {
+  // contact.gender is 0..1 but given an array
+  let r =
+    "{\"resourceType\":\"Patient\",\"contact\":[{\"relationship\":\"parent\",\"gender\":[\"a\",\"b\"]}]}"
+  let assert [issue] = rich_errors(r)
+  issue.path |> should.equal("Patient.contact.gender")
+}
+
+pub fn complex_type_resolver_recurses_test() {
+  let resolver = fn(type_name: String) -> Result(schema.Schema, Nil) {
+    case type_name {
+      "HumanName" -> schema.parse(human_name_sd) |> to_nil
+      _ -> Error(Nil)
+    }
+  }
+  let assert Ok(sch) = schema.parse(rich_sd)
+  // name.given must be string; give it an integer -> recursion finds it
+  let assert Ok(resource) =
+    fjson.parse(
+      "{\"resourceType\":\"Patient\",\"name\":[{\"family\":\"Doe\",\"given\":[1]}]}",
+    )
+  let assert [issue] =
+    filter_errors(validate.validate_with(sch, resource, resolver))
+  issue.path |> should.equal("Patient.name.given")
+}
+
+fn to_nil(r: Result(a, String)) -> Result(a, Nil) {
+  case r {
+    Ok(x) -> Ok(x)
+    Error(_) -> Error(Nil)
+  }
 }

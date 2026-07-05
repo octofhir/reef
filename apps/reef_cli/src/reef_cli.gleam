@@ -14,12 +14,14 @@ import gleam/io
 import gleam/list
 import gleam/string
 import reef_canonical
+import reef_canonical/config.{type Config}
 import reef_canonical/resolver
 import reef_cli/conformance
 import reef_fhirpath
 import reef_fhirpath/json
 import reef_fhirpath/value.{type FhirValue}
 import reef_schema
+import reef_schema/schema
 import reef_schema/validate
 import simplifile
 
@@ -136,20 +138,39 @@ fn cmd_validate(file: String) {
 
 fn validate_with_sd(resource_type: String, resource_json: String) {
   let cfg = reef_canonical.default_config()
-  let sd_url = "http://hl7.org/fhir/StructureDefinition/" <> resource_type
-  case reef_canonical.resolve(cfg, sd_url) {
+  case sd_for_type(cfg, resource_type) {
     Error(_) ->
       fail(
         "no StructureDefinition for "
         <> resource_type
         <> " — install the core package (e.g. `reef canonical install hl7.fhir.r4.core 4.0.1`)",
       )
-    Ok(resolved) ->
-      case reef_schema.validate_against(resolved.content, resource_json) {
+    Ok(sch) ->
+      // Recurse into named complex types by resolving their SDs on demand.
+      case
+        reef_schema.validate_json_with(sch, resource_json, sd_resolver(cfg))
+      {
         Error(_) -> fail("could not validate")
         Ok(issues) -> print_issues(issues)
       }
   }
+}
+
+/// Resolve a type name to its parsed FHIRSchema via the installed core SD.
+fn sd_for_type(cfg: Config, type_name: String) -> Result(schema.Schema, Nil) {
+  let sd_url = "http://hl7.org/fhir/StructureDefinition/" <> type_name
+  case reef_canonical.resolve(cfg, sd_url) {
+    Ok(resolved) ->
+      case schema.parse(resolved.content) {
+        Ok(sch) -> Ok(sch)
+        Error(_) -> Error(Nil)
+      }
+    Error(_) -> Error(Nil)
+  }
+}
+
+fn sd_resolver(cfg: Config) -> validate.Resolver {
+  fn(type_name) { sd_for_type(cfg, type_name) }
 }
 
 fn print_issues(issues: List(validate.Issue)) {

@@ -1,13 +1,24 @@
-//// Validate a FHIR resource (parsed to `FhirValue`) against a `Schema`:
-//// resource type, required elements, top-level cardinality, primitive types
-//// and unknown elements. Deep validation of nested complex types is future
-//// work — this checks the resource's own top-level structure.
+//// Validate a FHIR resource (parsed to `FhirValue`) against a nested
+//// `Schema`. Walks the resource tree against the schema tree:
+////   * resource type (for `kind = resource`),
+////   * required elements (`min > 0`) at every depth, incl. choice groups,
+////   * cardinality (0..1 vs array) at every depth,
+////   * primitive type matching,
+////   * choice `value[x]` typed fields,
+////   * pattern[x]/fixed[x] values,
+////   * unknown elements (as warnings).
+////
+//// BackboneElement children are validated inline (they live in the same SD).
+//// Named complex types (HumanName, …) are validated by recursing into their
+//// own schema, fetched through a `Resolver`; without one they are only
+//// required to be JSON objects.
 
-import gleam/dict
+import gleam/dict.{type Dict}
 import gleam/list
+import gleam/option.{None, Some}
 import gleam/string
 import reef_fhirpath/value.{type FhirValue}
-import reef_schema/schema.{type Element, type Schema, Bounded, Unbounded}
+import reef_schema/schema.{type Element, type Schema}
 
 pub type Severity {
   Violation
@@ -18,146 +29,305 @@ pub type Issue {
   Issue(severity: Severity, path: String, message: String)
 }
 
-/// Validate a resource against a schema, returning all issues (empty = valid).
+/// Fetches the schema for a named complex type (e.g. "HumanName"), so the
+/// validator can recurse into it. Return `Error(Nil)` when unavailable.
+pub type Resolver =
+  fn(String) -> Result(Schema, Nil)
+
+/// A resolver that never resolves — complex types are checked only as objects.
+pub fn no_resolver() -> Resolver {
+  fn(_) { Error(Nil) }
+}
+
+/// Validate a resource against a schema (no complex-type resolution).
 pub fn validate(sch: Schema, resource: FhirValue) -> List(Issue) {
+  validate_with(sch, resource, no_resolver())
+}
+
+/// Validate a resource against a schema, recursing into complex types via the
+/// given resolver.
+pub fn validate_with(
+  sch: Schema,
+  resource: FhirValue,
+  resolver: Resolver,
+) -> List(Issue) {
   case resource {
-    value.Object(props) -> validate_object(sch, props)
+    value.Object(props) ->
+      list.flatten([
+        check_resource_type(sch, props),
+        check_elements(sch.type_name, sch.elements, props, resolver),
+      ])
     _ -> [Issue(Violation, sch.type_name, "resource must be a JSON object")]
   }
 }
 
-fn validate_object(
+fn check_resource_type(
   sch: Schema,
-  props: dict.Dict(String, FhirValue),
+  props: Dict(String, FhirValue),
 ) -> List(Issue) {
-  let elements = schema.top_level(sch)
+  case sch.kind {
+    "resource" ->
+      case dict.get(props, "resourceType") {
+        Ok(value.String(rt)) if rt == sch.type_name -> []
+        Ok(value.String(rt)) -> [
+          Issue(
+            Violation,
+            "resourceType",
+            "resourceType is '"
+              <> rt
+              <> "' but schema is for '"
+              <> sch.type_name
+              <> "'",
+          ),
+        ]
+        _ -> [Issue(Violation, "resourceType", "missing resourceType")]
+      }
+    _ -> []
+  }
+}
+
+/// Validate a set of sibling elements against the object holding their data.
+fn check_elements(
+  owner_path: String,
+  elements: Dict(String, Element),
+  props: Dict(String, FhirValue),
+  resolver: Resolver,
+) -> List(Issue) {
   list.flatten([
-    check_resource_type(sch, props),
-    list.flat_map(elements, fn(e) { check_element(sch, e, props) }),
-    check_unknown(sch, elements, props),
+    check_required(owner_path, elements, props),
+    check_present(owner_path, elements, props, resolver),
+    check_unknown(owner_path, elements, props),
   ])
 }
 
-fn check_resource_type(
-  sch: Schema,
-  props: dict.Dict(String, FhirValue),
+fn check_required(
+  owner_path: String,
+  elements: Dict(String, Element),
+  props: Dict(String, FhirValue),
 ) -> List(Issue) {
-  case dict.get(props, "resourceType") {
-    Ok(value.String(rt)) if rt == sch.type_name -> []
-    Ok(value.String(rt)) -> [
-      Issue(
-        Violation,
-        "resourceType",
-        "resourceType is '"
-          <> rt
-          <> "' but schema is for '"
-          <> sch.type_name
-          <> "'",
-      ),
-    ]
-    // Non-resource schemas (complex types) have no resourceType.
-    _ ->
-      case sch.kind {
-        "resource" -> [
-          Issue(Violation, "resourceType", "missing resourceType"),
-        ]
-        _ -> []
-      }
-  }
+  dict.to_list(elements)
+  |> list.flat_map(fn(pair) {
+    let #(name, el) = pair
+    case el.choices, el.choice_of {
+      // Choice parent: satisfied by any one typed field being present.
+      [_, ..], _ ->
+        case el.min > 0 && !list.any(el.choices, dict.has_key(props, _)) {
+          True -> [
+            Issue(
+              Violation,
+              owner_path <> "." <> name,
+              "missing required choice element (one of "
+                <> string.join(el.choices, ", ")
+                <> ")",
+            ),
+          ]
+          False -> []
+        }
+      // Typed choice child: requiredness is enforced by the parent.
+      _, Some(_) -> []
+      _, None ->
+        case el.min > 0 && !dict.has_key(props, name) {
+          True -> [
+            Issue(
+              Violation,
+              owner_path <> "." <> name,
+              "missing required element '" <> name <> "'",
+            ),
+          ]
+          False -> []
+        }
+    }
+  })
 }
 
-fn check_element(
-  sch: Schema,
-  e: Element,
-  props: dict.Dict(String, FhirValue),
+fn check_present(
+  owner_path: String,
+  elements: Dict(String, Element),
+  props: Dict(String, FhirValue),
+  resolver: Resolver,
 ) -> List(Issue) {
-  let field = schema.field_name(e.path)
-  case string.ends_with(field, "[x]") {
-    // Choice element — presence/type handled loosely (skip strict checks).
-    True -> []
-    False ->
-      case dict.get(props, field) {
-        Error(_) ->
-          case e.min > 0 {
-            True -> [
-              Issue(
-                Violation,
-                e.path,
-                "missing required element '" <> field <> "'",
-              ),
-            ]
-            False -> []
-          }
-        Ok(v) ->
-          list.flatten([
-            check_cardinality(e, field, v),
-            check_type(e, field, v),
-          ])
-      }
-  }
+  dict.to_list(props)
+  |> list.flat_map(fn(pair) {
+    let #(key, val) = pair
+    case key == "resourceType" || string.starts_with(key, "_") {
+      True -> []
+      False ->
+        case dict.get(elements, key) {
+          Ok(el) -> check_value(owner_path, key, el, val, resolver)
+          Error(_) -> []
+        }
+    }
+  })
 }
 
-fn check_cardinality(e: Element, field: String, v: FhirValue) -> List(Issue) {
-  case e.max, v {
-    Bounded(1), value.Array(_) -> [
-      Issue(
-        Violation,
-        e.path,
-        "'" <> field <> "' is 0..1 but has multiple values",
-      ),
+fn check_value(
+  owner_path: String,
+  key: String,
+  el: Element,
+  val: FhirValue,
+  resolver: Resolver,
+) -> List(Issue) {
+  let path = owner_path <> "." <> key
+  let cardinality = case schema.is_array(el), val {
+    False, value.Array(_) -> [
+      Issue(Violation, path, "'" <> key <> "' is 0..1 but has multiple values"),
     ]
     _, _ -> []
   }
+  let items = case val {
+    value.Array(xs) -> xs
+    single -> [single]
+  }
+  list.flatten([
+    cardinality,
+    list.flat_map(items, fn(item) { check_item(path, key, el, item, resolver) }),
+  ])
 }
 
-fn check_type(e: Element, field: String, v: FhirValue) -> List(Issue) {
-  case e.types {
-    // No declared type (e.g. the root) — nothing to check.
-    [] -> []
-    types ->
-      case v {
-        value.Array(items) ->
-          list.flat_map(items, fn(item) { type_issue(e, field, item, types) })
-        single -> type_issue(e, field, single, types)
+fn check_item(
+  path: String,
+  key: String,
+  el: Element,
+  item: FhirValue,
+  resolver: Resolver,
+) -> List(Issue) {
+  let pattern_issues = case el.pattern {
+    Some(p) ->
+      case subsumes(p.value, item) {
+        True -> []
+        False -> [
+          Issue(
+            Violation,
+            path,
+            "'" <> key <> "' does not match the fixed/pattern value",
+          ),
+        ]
+      }
+    None -> []
+  }
+  let structural = case dict.size(el.elements) > 0 {
+    // BackboneElement — validate its children inline.
+    True ->
+      case item {
+        value.Object(sub) -> check_elements(path, el.elements, sub, resolver)
+        _ -> [Issue(Violation, path, "'" <> key <> "' must be an object")]
+      }
+    False ->
+      case el.types {
+        [] -> []
+        types -> check_type(path, key, item, types, resolver)
+      }
+  }
+  list.flatten([pattern_issues, structural])
+}
+
+fn check_type(
+  path: String,
+  key: String,
+  item: FhirValue,
+  types: List(String),
+  resolver: Resolver,
+) -> List(Issue) {
+  let #(prims, complexes) = list.partition(types, is_primitive)
+  case list.any(prims, fn(code) { prim_match(item, code) }) {
+    True -> []
+    False ->
+      case complexes {
+        [] -> [
+          Issue(
+            Violation,
+            path,
+            "'"
+              <> key
+              <> "' has wrong type "
+              <> kind_name(item)
+              <> " (expected "
+              <> string.join(types, "|")
+              <> ")",
+          ),
+        ]
+        _ ->
+          case item {
+            value.Object(sub) ->
+              recurse_complex(path, key, sub, complexes, resolver)
+            _ -> [
+              Issue(
+                Violation,
+                path,
+                "'"
+                  <> key
+                  <> "' must be an object ("
+                  <> string.join(complexes, "|")
+                  <> ")",
+              ),
+            ]
+          }
       }
   }
 }
 
-fn type_issue(
-  e: Element,
-  field: String,
-  v: FhirValue,
-  types: List(String),
+/// Recurse into the first complex type whose schema the resolver provides;
+/// if none resolve, accept the value as an opaque object.
+fn recurse_complex(
+  path: String,
+  _key: String,
+  sub: Dict(String, FhirValue),
+  complexes: List(String),
+  resolver: Resolver,
 ) -> List(Issue) {
-  case list.any(types, fn(code) { matches(v, code) }) {
-    True -> []
-    False -> [
-      Issue(
-        Violation,
-        e.path,
-        "'"
-          <> field
-          <> "' has wrong type "
-          <> kind_name(v)
-          <> " (expected "
-          <> string.join(types, "|")
-          <> ")",
-      ),
-    ]
+  case first_resolvable(complexes, resolver) {
+    Ok(schema_for_type) ->
+      check_elements(path, schema_for_type.elements, sub, resolver)
+    Error(_) -> []
   }
 }
 
-/// Does a value match a FHIR type code? Primitives are checked precisely;
-/// complex types only require an object.
-fn matches(v: FhirValue, code: String) -> Bool {
-  case primitive_kind(code) {
+fn first_resolvable(
+  codes: List(String),
+  resolver: Resolver,
+) -> Result(Schema, Nil) {
+  case codes {
+    [] -> Error(Nil)
+    [code, ..rest] ->
+      case resolver(type_leaf(code)) {
+        Ok(s) -> Ok(s)
+        Error(_) -> first_resolvable(rest, resolver)
+      }
+  }
+}
+
+fn check_unknown(
+  owner_path: String,
+  elements: Dict(String, Element),
+  props: Dict(String, FhirValue),
+) -> List(Issue) {
+  dict.keys(props)
+  |> list.filter(fn(k) {
+    k != "resourceType"
+    && !string.starts_with(k, "_")
+    && !dict.has_key(elements, k)
+  })
+  |> list.map(fn(k) {
+    Issue(Warning, owner_path <> "." <> k, "unknown element '" <> k <> "'")
+  })
+}
+
+// --- primitive typing ---
+
+fn is_primitive(code: String) -> Bool {
+  case primitive_kind(type_leaf(code)) {
+    Ok(_) -> True
+    Error(_) -> False
+  }
+}
+
+fn prim_match(v: FhirValue, code: String) -> Bool {
+  case primitive_kind(type_leaf(code)) {
     Ok("boolean") -> is_boolean(v)
     Ok("integer") -> is_integer(v)
     Ok("decimal") -> is_number(v)
-    Ok("string") -> is_string(v)
-    Ok(_) -> True
-    // Complex type — expect an object.
-    Error(_) -> is_object(v)
+    Ok("string") -> is_stringish(v)
+    _ -> False
   }
 }
 
@@ -167,6 +337,7 @@ fn primitive_kind(code: String) -> Result(String, Nil) {
     "integer" | "unsignedInt" | "positiveInt" | "integer64" -> Ok("integer")
     "decimal" -> Ok("decimal")
     "string"
+    | "String"
     | "code"
     | "id"
     | "uri"
@@ -180,49 +351,45 @@ fn primitive_kind(code: String) -> Result(String, Nil) {
     | "dateTime"
     | "time"
     | "instant"
-    | "xhtml"
-    | "http://hl7.org/fhirpath/System.String" -> Ok("string")
+    | "xhtml" -> Ok("string")
     _ -> Error(Nil)
   }
 }
 
-fn check_unknown(
-  sch: Schema,
-  elements: List(Element),
-  props: dict.Dict(String, FhirValue),
-) -> List(Issue) {
-  let known = known_names(elements)
-  dict.keys(props)
-  |> list.filter(fn(k) {
-    k != "resourceType"
-    && !string.starts_with(k, "_")
-    && !list.contains(known, k)
-    && !starts_with_choice(k, elements)
-  })
-  |> list.map(fn(k) {
-    Issue(Warning, sch.type_name <> "." <> k, "unknown element '" <> k <> "'")
-  })
+// --- pattern subsumption ---
+
+/// Does `pattern` subsume `actual`? Primitives must be equal; objects require
+/// every pattern key to be present and subsumed; arrays require every pattern
+/// item to have a match.
+fn subsumes(pattern: FhirValue, actual: FhirValue) -> Bool {
+  case pattern, actual {
+    value.Object(pp), value.Object(ap) ->
+      dict.to_list(pp)
+      |> list.all(fn(pair) {
+        let #(k, pv) = pair
+        case dict.get(ap, k) {
+          Ok(av) -> subsumes(pv, av)
+          Error(_) -> False
+        }
+      })
+    value.Array(pi), value.Array(ai) ->
+      list.all(pi, fn(p) { list.any(ai, fn(a) { subsumes(p, a) }) })
+    value.Array(_), _ -> False
+    _, _ -> equal_scalar(pattern, actual)
+  }
 }
 
-fn known_names(elements: List(Element)) -> List(String) {
-  list.filter_map(elements, fn(e) {
-    let f = schema.field_name(e.path)
-    case string.ends_with(f, "[x]") {
-      True -> Error(Nil)
-      False -> Ok(f)
-    }
-  })
-}
-
-/// A field like `deceasedBoolean` matches a `deceased[x]` choice element.
-fn starts_with_choice(field: String, elements: List(Element)) -> Bool {
-  list.any(elements, fn(e) {
-    let f = schema.field_name(e.path)
-    case string.ends_with(f, "[x]") {
-      True -> string.starts_with(field, string.drop_end(f, 3))
-      False -> False
-    }
-  })
+fn equal_scalar(a: FhirValue, b: FhirValue) -> Bool {
+  case a, b {
+    value.Boolean(x), value.Boolean(y) -> x == y
+    value.Integer(x), value.Integer(y) -> x == y
+    value.Decimal(x), value.Decimal(y) -> x == y
+    value.String(x), value.String(y) -> x == y
+    value.Date(x), value.Date(y) -> x == y
+    value.DateTime(x), value.DateTime(y) -> x == y
+    value.Time(x), value.Time(y) -> x == y
+    _, _ -> a == b
+  }
 }
 
 // --- value kind helpers ---
@@ -248,16 +415,9 @@ fn is_number(v: FhirValue) -> Bool {
   }
 }
 
-fn is_string(v: FhirValue) -> Bool {
+fn is_stringish(v: FhirValue) -> Bool {
   case v {
-    value.String(_) -> True
-    _ -> False
-  }
-}
-
-fn is_object(v: FhirValue) -> Bool {
-  case v {
-    value.Object(_) -> True
+    value.String(_) | value.Date(_) | value.DateTime(_) | value.Time(_) -> True
     _ -> False
   }
 }
@@ -271,5 +431,16 @@ fn kind_name(v: FhirValue) -> String {
     value.Object(_) -> "object"
     value.Array(_) -> "array"
     _ -> "value"
+  }
+}
+
+fn type_leaf(code: String) -> String {
+  case list.last(string.split(code, "/")) {
+    Ok(x) ->
+      case list.last(string.split(x, ".")) {
+        Ok(y) -> y
+        Error(_) -> x
+      }
+    Error(_) -> code
   }
 }

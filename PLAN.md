@@ -128,13 +128,22 @@ CI, `reef fhirpath '<expr>' file.json` works from the CLI.
   - ☐ `reef_ucum` polish: decimal precision (last 5 sig-fig conversions),
     fuzzy search, full display-name composition; quantity multiply/divide in
     FHIRPath producing derived-unit quantities.
-- **M3 — Validation.** `reef_schema` (ideas from `fhirschema`). _Started._
-  - ☑ Distil a StructureDefinition into element constraints; validate a
-    resource's resourceType, required elements, top-level cardinality,
-    primitive types, unknown elements. `reef validate resource.json` resolves
-    the core SD via `reef_canonical`.
-  - ☐ Nested/backbone + complex-type validation, profiles (`--profile`),
-    slicing, value-set binding, invariants (FHIRPath constraints).
+- **M3 — Validation.** `reef_schema` — our own **FHIRSchema** (ideas from
+  `octofhir/fhirschema`). _In progress._
+  - ☑ Convert a StructureDefinition `snapshot` into a **nested** FHIRSchema:
+    BackboneElements own their children (`elements` tree), `value[x]` choices
+    expand into a parent (`choices`) + typed children (`valueString`…),
+    cardinality/binding/pattern/constraints attached per node.
+  - ☑ Recursive validation at every depth: resourceType, required elements
+    (incl. choice groups), cardinality (0..1 vs array), primitive types,
+    choice typed fields, `pattern[x]`/`fixed[x]` values, unknown elements
+    (warnings). Named complex types (HumanName, …) validated by recursing
+    through a `Resolver`. `reef validate resource.json` wires the resolver to
+    `reef_canonical` (verified end-to-end vs R4 core).
+  - ☐ Constraint (FHIRPath invariant) evaluation via `reef_fhirpath`
+    (parsed + stored, not yet run), value-set binding checks, profiles
+    (`--profile`), slicing/discriminators, snapshot generation from
+    differential + base.
 - **M4 — FHIRPath completeness.** Drive `reef_fhirpath` to full spec vs `fhirpath-rs`
   conformance + `fhir-test-cases`, matching feature coverage and staying close on
   perf (parser may be rewritten — Pratt not required). Terminology fns via
