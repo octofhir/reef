@@ -318,3 +318,41 @@ pub fn underscore_unexpected_array_test() {
   let assert [issue] = prim_errors(r)
   issue.code |> should.equal(validate.code_unexpected_array)
 }
+
+// --- Reference structural validation ---
+
+const ref_sd = "{
+  \"resourceType\": \"StructureDefinition\",
+  \"type\": \"Obs\",
+  \"kind\": \"resource\",
+  \"url\": \"http://example.org/Obs\",
+  \"snapshot\": { \"element\": [
+    { \"path\": \"Obs\", \"min\": 0, \"max\": \"*\" },
+    { \"path\": \"Obs.subject\", \"min\": 0, \"max\": \"1\", \"type\": [{\"code\":\"Reference\"}] }
+  ] }
+}"
+
+fn ref_errors(json: String) -> List(validate.Issue) {
+  let assert Ok(sch) = schema.parse(ref_sd)
+  let assert Ok(resource) = fjson.parse(json)
+  filter_errors(validate.validate(sch, resource))
+}
+
+pub fn valid_reference_test() {
+  let r =
+    "{\"resourceType\":\"Obs\",\"subject\":{\"reference\":\"Patient/123\"}}"
+  ref_errors(r) |> should.equal([])
+}
+
+pub fn empty_reference_test() {
+  let r = "{\"resourceType\":\"Obs\",\"subject\":{\"foo\":\"bar\"}}"
+  let assert [issue] = ref_errors(r)
+  issue.code |> should.equal(validate.code_cardinality)
+  issue.path |> should.equal("Obs.subject")
+}
+
+pub fn reference_not_object_test() {
+  let r = "{\"resourceType\":\"Obs\",\"subject\":\"Patient/123\"}"
+  let assert [issue] = ref_errors(r)
+  issue.code |> should.equal(validate.code_wrong_type)
+}

@@ -151,8 +151,10 @@ CI, `reef fhirpath '<expr>' file.json` works from the CLI.
   - ☑ Primitive-extension siblings (`_field`): must reference a primitive
     sibling, mirror its array-ness, each entry a FHIR Element object
     (`id`/`extension` only, non-empty per ele-1). Codes FS1001/1003/1004/1006.
+  - ☑ Reference structural validation — a `Reference`-typed element must be an
+    object with at least one of `reference`/`identifier`/`display`.
   - ☐ Value-set binding checks (terminology), slicing/discriminators,
-    reference-type validation, snapshot generation from differential + base.
+    snapshot generation from differential + base.
 - **M4 — FHIRPath completeness.** Drive `reef_fhirpath` to full spec vs `fhirpath-rs`
   conformance + `fhir-test-cases`, matching feature coverage and staying close on
   perf (parser may be rewritten — Pratt not required). Terminology fns via

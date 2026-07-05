@@ -456,10 +456,11 @@ fn check_type(
           ),
         ]
         _ ->
-          case item {
-            value.Object(sub) ->
+          case is_reference_type(complexes), item {
+            True, _ -> check_reference(path, item)
+            False, value.Object(sub) ->
               recurse_complex(path, key, sub, complexes, resolver)
-            _ -> [
+            False, _ -> [
               Issue(
                 Violation,
                 code_wrong_type,
@@ -482,6 +483,42 @@ fn check_format(path: String, item: FhirValue, code: String) -> List(Issue) {
   case primitive.check(item, type_leaf(code)) {
     Ok(_) -> []
     Error(msg) -> [Issue(Violation, code_invalid_value, path, msg)]
+  }
+}
+
+fn is_reference_type(complexes: List(String)) -> Bool {
+  list.any(complexes, fn(c) { type_leaf(c) == "Reference" })
+}
+
+/// A FHIR Reference must be an object carrying at least one of
+/// `reference` (string), `identifier`, or `display` (string).
+fn check_reference(path: String, item: FhirValue) -> List(Issue) {
+  case item {
+    value.Object(obj) -> {
+      let has_reference = case dict.get(obj, "reference") {
+        Ok(value.String(_)) -> True
+        _ -> False
+      }
+      let has_identifier = dict.has_key(obj, "identifier")
+      let has_display = case dict.get(obj, "display") {
+        Ok(value.String(_)) -> True
+        _ -> False
+      }
+      case has_reference || has_identifier || has_display {
+        True -> []
+        False -> [
+          Issue(
+            Violation,
+            code_cardinality,
+            path,
+            "Reference must have at least one of: reference, identifier, display",
+          ),
+        ]
+      }
+    }
+    _ -> [
+      Issue(Violation, code_wrong_type, path, "Reference must be an object"),
+    ]
   }
 }
 
