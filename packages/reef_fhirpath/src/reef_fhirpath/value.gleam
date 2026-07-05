@@ -58,6 +58,36 @@ pub fn type_of(value: FhirValue) -> Option(TypeInfo) {
   }
 }
 
+/// Realise a tagged value's structural form from its declared FHIR type: a
+/// FHIR `date`/`dateTime`/`time` stored as a String becomes a Date/DateTime/
+/// Time; a numeric FHIR primitive stored as a String becomes an Integer/
+/// Decimal; a FHIR `boolean` string becomes a Boolean. Everything else (and
+/// any untagged value) is just untagged. This lets model-typed primitives take
+/// part in value-semantic operations (comparison, arithmetic, equality).
+pub fn materialize(value: FhirValue) -> FhirValue {
+  case value {
+    Typed(inner, type_info) -> {
+      let base = untag(inner)
+      case string.lowercase(type_info.name), base {
+        "date", String(s) -> Date(s)
+        "datetime", String(s) | "instant", String(s) -> DateTime(s)
+        "time", String(s) -> Time(s)
+        "decimal", String(s) ->
+          result.unwrap(result.map(float.parse(s), Decimal), base)
+        "integer", String(s)
+        | "positiveint", String(s)
+        | "unsignedint", String(s)
+        | "integer64", String(s) ->
+          result.unwrap(result.map(int.parse(s), Integer), base)
+        "boolean", String("true") -> Boolean(True)
+        "boolean", String("false") -> Boolean(False)
+        _, _ -> base
+      }
+    }
+    _ -> value
+  }
+}
+
 /// Collection type for FHIRPath evaluation
 pub type Collection =
   List(FhirValue)

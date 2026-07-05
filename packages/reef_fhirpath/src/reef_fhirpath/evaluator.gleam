@@ -255,10 +255,14 @@ fn evaluate_path(
 ) -> EvaluatorResult {
   case evaluate(base, context) {
     Ok(base_collection) -> {
-      // Apply path to each item in the collection using navigation module
+      // Navigate the path on each item, tagging the children with their
+      // declared FHIR type from the model provider (a no-op under empty()).
       let results =
         list.map(base_collection, fn(item) {
-          navigation.navigate_path(item, path)
+          case navigation.navigate_path(item, path) {
+            Ok(children) -> Ok(tag_children(item, path, children, context))
+            Error(e) -> Error(e)
+          }
         })
 
       case
@@ -274,6 +278,44 @@ fn evaluate_path(
       }
     }
     Error(e) -> Error(e)
+  }
+}
+
+/// Tag navigated children with the declared type of `parent.element`, when the
+/// model provider knows it. Under the default empty provider this returns the
+/// children unchanged.
+fn tag_children(
+  parent: FhirValue,
+  element: String,
+  children: Collection,
+  context: EvaluationContext,
+) -> Collection {
+  case parent_type_name(parent) {
+    "" -> children
+    ptype -> {
+      let model = context.get_model(context)
+      case model.element_type(ptype, element) {
+        option.Some(t) -> list.map(children, fn(c) { value.tag(c, t) })
+        option.None -> children
+      }
+    }
+  }
+}
+
+/// The FHIR type name of a value: its tag if present, else the resourceType of
+/// an object, else "" (unknown).
+fn parent_type_name(v: FhirValue) -> String {
+  case value.type_of(v) {
+    option.Some(t) -> t.name
+    option.None ->
+      case value.untag(v) {
+        value.Object(props) ->
+          case dict.get(props, "resourceType") {
+            Ok(value.String(rt)) -> rt
+            _ -> ""
+          }
+        _ -> ""
+      }
   }
 }
 
@@ -506,7 +548,8 @@ fn call_function(
       }
     "ofType", [type_expr] -> {
       let wanted = type_name_of(type_expr)
-      Ok(list.filter(focus, fn(v) { type_matches(wanted, v) }))
+      let model = context.get_model(context)
+      Ok(list.filter(focus, fn(v) { type_matches(wanted, v, model) }))
     }
 
     // --- reflection + sorting ---
@@ -648,9 +691,11 @@ fn call_function(
 
     // --- type operators in function form: x.is(Type) / x.as(Type) ---
     "is", [type_expr] ->
-      type_fn(focus, type_expr, fn(matches, _v) { [value.Boolean(matches)] })
+      type_fn(focus, type_expr, context, fn(matches, _v) {
+        [value.Boolean(matches)]
+      })
     "as", [type_expr] ->
-      type_fn(focus, type_expr, fn(matches, v) {
+      type_fn(focus, type_expr, context, fn(matches, v) {
         case matches {
           True -> [v]
           False -> []
@@ -1374,11 +1419,16 @@ fn float_result(
 fn type_fn(
   focus: Collection,
   type_expr: ast.Expression,
+  context: EvaluationContext,
   build: fn(Bool, FhirValue) -> Collection,
 ) -> EvaluatorResult {
   case focus {
     [] -> Ok([])
-    [v] -> Ok(build(type_matches(type_name_of(type_expr), v), v))
+    [v] ->
+      Ok(build(
+        type_matches(type_name_of(type_expr), v, context.get_model(context)),
+        v,
+      ))
     _ ->
       Error(error.type_error(
         "type function requires a single item",
@@ -1471,6 +1521,8 @@ fn define_variable(
 
 fn type_info(v: FhirValue) -> FhirValue {
   let #(ns, name) = case v {
+    // A tagged value reports its declared FHIR type.
+    value.Typed(_, t) -> #(t.namespace, t.name)
     value.Boolean(_) -> #("System", "Boolean")
     value.Integer(_) -> #("System", "Integer")
     value.Decimal(_) -> #("System", "Decimal")
@@ -1760,7 +1812,8 @@ fn evaluate_type_check(
 ) -> EvaluatorResult {
   case evaluate(expr, context) {
     Ok([]) -> Ok([])
-    Ok([v]) -> Ok([value.Boolean(type_matches(type_name, v))])
+    Ok([v]) ->
+      Ok([value.Boolean(type_matches(type_name, v, context.get_model(context)))])
     Ok(_) ->
       Error(error.type_error("'is' requires a single item", "type operation"))
     Error(e) -> Error(e)
@@ -1777,7 +1830,7 @@ fn evaluate_type_cast(
   case evaluate(expr, context) {
     Ok([]) -> Ok([])
     Ok([v]) ->
-      case type_matches(type_name, v) {
+      case type_matches(type_name, v, context.get_model(context)) {
         True -> Ok([v])
         False -> Ok([])
       }
@@ -1789,13 +1842,21 @@ fn evaluate_type_cast(
 
 /// Match a FHIRPath type specifier against a value's type, ignoring any
 /// `System.`/`FHIR.` namespace and case (so `Integer`, `integer` and
-/// `System.Integer` all match an Integer).
-fn type_matches(type_name: String, v: FhirValue) -> Bool {
-  let wanted =
-    type_name
-    |> strip_namespace
-    |> string.lowercase
-  value_type_name(v) == wanted
+/// `System.Integer` all match an Integer). A value carrying a declared FHIR
+/// type is matched against that type (exact name, or a supertype via the
+/// model provider's subtype relation); otherwise the structural type is used.
+fn type_matches(
+  type_name: String,
+  v: FhirValue,
+  model: model.ModelProvider,
+) -> Bool {
+  let bare = strip_namespace(type_name)
+  let wanted = string.lowercase(bare)
+  case value.type_of(v) {
+    option.Some(t) ->
+      string.lowercase(t.name) == wanted || model.is_derived_from(t.name, bare)
+    option.None -> value_type_name(value.untag(v)) == wanted
+  }
 }
 
 fn strip_namespace(type_name: String) -> String {

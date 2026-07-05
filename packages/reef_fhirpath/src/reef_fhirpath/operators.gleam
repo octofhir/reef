@@ -28,6 +28,11 @@ pub fn apply_binary(
   left: Collection,
   right: Collection,
 ) -> Result(Collection, EvaluationError) {
+  // Realise model-typed primitives (a FHIR `date`/`decimal` stored as a String)
+  // into their structural form so value-semantic operators see real Dates and
+  // numbers. Untagged values are unaffected.
+  let left = list.map(left, value.materialize)
+  let right = list.map(right, value.materialize)
   case op {
     "add" -> arithmetic(left, right, op)
     "subtract" -> arithmetic(left, right, op)
