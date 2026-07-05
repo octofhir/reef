@@ -4,13 +4,17 @@
 //// returns the `.tgz` bytes (often via a redirect, which we follow).
 
 import gleam/bit_array
+import gleam/dict
 import gleam/dynamic/decode
 import gleam/http/request
 import gleam/httpc
 import gleam/int
 import gleam/json
+import gleam/list
 import gleam/result
+import gleam/string
 import reef_canonical/config.{type Config}
+import reef_canonical/semver
 
 pub type RegistryError {
   BadUrl(String)
@@ -32,14 +36,60 @@ pub fn resolve_version(
 ) -> Result(String, RegistryError) {
   case spec {
     "latest" | "" -> fetch_latest_version(cfg, name)
-    explicit -> Ok(explicit)
+    _ ->
+      case is_range(spec) {
+        // A semver range: fetch the version list and pick the best match.
+        True -> {
+          use versions <- result.try(fetch_versions(cfg, name))
+          case semver.best_match(versions, spec) {
+            Ok(v) -> Ok(v)
+            Error(_) -> Error(NotFound(name, spec))
+          }
+        }
+        // An exact version — trust it (a wrong one 404s at download).
+        False -> Ok(spec)
+      }
   }
+}
+
+/// A spec is a range (not an exact version) if it carries range syntax.
+fn is_range(spec: String) -> Bool {
+  contains_any(spec, ["^", "~", ">", "<", "*", "x", "X", " ", "="])
+}
+
+fn contains_any(s: String, subs: List(String)) -> Bool {
+  list.any(subs, fn(sub) { string.contains(s, sub) })
+}
+
+/// All published version strings for a package (npm metadata `versions` keys).
+fn fetch_versions(
+  cfg: Config,
+  name: String,
+) -> Result(List(String), RegistryError) {
+  fetch_metadata(cfg, name, versions_decoder())
+}
+
+fn versions_decoder() -> decode.Decoder(List(String)) {
+  use versions <- decode.field(
+    "versions",
+    decode.dict(decode.string, decode.dynamic),
+  )
+  decode.success(dict.keys(versions))
 }
 
 fn fetch_latest_version(
   cfg: Config,
   name: String,
 ) -> Result(String, RegistryError) {
+  fetch_metadata(cfg, name, latest_decoder())
+}
+
+/// Fetch a package's npm metadata document and decode it.
+fn fetch_metadata(
+  cfg: Config,
+  name: String,
+  decoder: decode.Decoder(a),
+) -> Result(a, RegistryError) {
   let url = config.metadata_url(cfg, name)
   use base <- result.try(request.to(url) |> result.replace_error(BadUrl(url)))
   let req = request.set_body(base, <<>>)
@@ -57,9 +107,9 @@ fn fetch_latest_version(
         bit_array.to_string(resp.body)
         |> result.replace_error(MetadataError(name, "response not UTF-8")),
       )
-      json.parse(text, latest_decoder())
+      json.parse(text, decoder)
       |> result.map_error(fn(_) {
-        MetadataError(name, "no dist-tags.latest in metadata")
+        MetadataError(name, "unexpected metadata shape")
       })
     }
     404 -> Error(NotFound(name, "latest"))
