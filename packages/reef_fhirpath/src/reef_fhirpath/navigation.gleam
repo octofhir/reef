@@ -179,17 +179,40 @@ fn find_polymorphic_matches(
   }
 }
 
-/// Find polymorphic base for a concrete implementation
+/// Resolve a choice element accessed by its base name, e.g. `value` matching a
+/// stored `valueQuantity`/`valueString`. A FHIR choice element is always named
+/// `<base><Type>` with the type suffix capitalised, so we accept keys that
+/// start with `property` and whose next character is an uppercase letter.
 fn find_polymorphic_base(
-  _properties: dict.Dict(String, FhirValue),
+  properties: dict.Dict(String, FhirValue),
   property: String,
 ) -> Result(Collection, EvaluationError) {
-  // This would check if property is like "valueString" for a "value[x]" base
-  // For now, just return not found
-  Error(error.runtime_error(
-    "Property not found: " <> property,
-    "polymorphic property access",
-  ))
+  let matches =
+    dict.fold(properties, [], fn(acc, key, value) {
+      case
+        key != property
+        && string.starts_with(key, property)
+        && has_type_suffix(key, property)
+      {
+        True -> [value, ..acc]
+        False -> acc
+      }
+    })
+
+  case matches {
+    [] ->
+      Error(error.runtime_error(
+        "Property not found: " <> property,
+        "polymorphic property access",
+      ))
+    _ -> Ok(list.reverse(matches))
+  }
+}
+
+/// True when `key` is `base` followed by an uppercase-initial type suffix.
+fn has_type_suffix(key: String, base: String) -> Bool {
+  let first = string.slice(key, string.length(base), 1)
+  first != "" && first == string.uppercase(first) && first != string.lowercase(first)
 }
 
 /// Resolve polymorphic property access
