@@ -77,8 +77,8 @@ pub fn materialize(value: FhirValue) -> FhirValue {
         "integer", String(s)
         | "positiveint", String(s)
         | "unsignedint", String(s)
-        | "integer64", String(s) ->
-          result.unwrap(result.map(int.parse(s), Integer), base)
+        | "integer64", String(s)
+        -> result.unwrap(result.map(int.parse(s), Integer), base)
         "boolean", String("true") -> Boolean(True)
         "boolean", String("false") -> Boolean(False)
         _, _ -> base

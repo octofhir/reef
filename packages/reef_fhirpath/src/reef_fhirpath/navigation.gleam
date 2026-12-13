@@ -213,7 +213,9 @@ fn find_polymorphic_base(
 /// True when `key` is `base` followed by an uppercase-initial type suffix.
 fn has_type_suffix(key: String, base: String) -> Bool {
   let first = string.slice(key, string.length(base), 1)
-  first != "" && first == string.uppercase(first) && first != string.lowercase(first)
+  first != ""
+  && first == string.uppercase(first)
+  && first != string.lowercase(first)
 }
 
 /// Resolve polymorphic property access

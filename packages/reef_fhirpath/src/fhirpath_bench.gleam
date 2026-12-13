@@ -37,38 +37,51 @@ const expressions = [
   #("literal arith ", "(1 + 2 * 3) > 5 and 4.0 < 10"),
   #("simple path   ", "Patient.name.given"),
   #("where filter  ", "Patient.name.where(use = 'official').given"),
-  #("nested funcs  ", "Patient.telecom.where(system = 'phone').value.substring(0, 4)"),
+  #(
+    "nested funcs  ",
+    "Patient.telecom.where(system = 'phone').value.substring(0, 4)",
+  ),
   #("collection ops", "Patient.name.given.distinct().count() > 1"),
-  #("string funcs  ", "'hello world'.upper().replace('WORLD', 'there').length()"),
+  #(
+    "string funcs  ",
+    "'hello world'.upper().replace('WORLD', 'there').length()",
+  ),
 ]
 
 pub fn main() {
   let data = load_patient()
   let n = 50_000
 
-  io.println("FHIRPath engine micro-benchmarks (" <> int.to_string(n) <> " ops/case)\n")
-  io.println(pad("expression", 16) <> pad("tokenize", 12) <> pad("parse", 12) <> pad("evaluate", 12))
+  io.println(
+    "FHIRPath engine micro-benchmarks (" <> int.to_string(n) <> " ops/case)\n",
+  )
+  io.println(
+    pad("expression", 16)
+    <> pad("tokenize", 12)
+    <> pad("parse", 12)
+    <> pad("evaluate", 12),
+  )
   io.println(string.repeat("-", 52))
 
   each(expressions, fn(pair) {
     let #(label, expr) = pair
-    let tok = bench(n, fn() {
-      let _ = reef_fhirpath.tokenize(expr)
-      Nil
-    })
-    let par = bench(n, fn() {
-      let _ = reef_fhirpath.parse(expr)
-      Nil
-    })
-    let ev = bench(n, fn() {
-      let _ = reef_fhirpath.evaluate(expr, data)
-      Nil
-    })
+    let tok =
+      bench(n, fn() {
+        let _ = reef_fhirpath.tokenize(expr)
+        Nil
+      })
+    let par =
+      bench(n, fn() {
+        let _ = reef_fhirpath.parse(expr)
+        Nil
+      })
+    let ev =
+      bench(n, fn() {
+        let _ = reef_fhirpath.evaluate(expr, data)
+        Nil
+      })
     io.println(
-      pad(label, 16)
-      <> pad(us(tok), 12)
-      <> pad(us(par), 12)
-      <> pad(us(ev), 12),
+      pad(label, 16) <> pad(us(tok), 12) <> pad(us(par), 12) <> pad(us(ev), 12),
     )
   })
   io.println("\n(parse includes tokenize; evaluate includes both.)")

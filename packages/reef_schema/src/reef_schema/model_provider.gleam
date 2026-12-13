@@ -127,7 +127,10 @@ fn fold_elements(
       Ok(#(child, codes, True)) -> {
         let expansions =
           list.map(codes, fn(code) {
-            #(child <> capitalize(code), model.fhir(code, is_primitive_name(code)))
+            #(
+              child <> capitalize(code),
+              model.fhir(code, is_primitive_name(code)),
+            )
           })
         #(direct, dict.insert(choices, child, expansions))
       }

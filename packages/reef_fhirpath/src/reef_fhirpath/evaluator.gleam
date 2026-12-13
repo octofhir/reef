@@ -9,9 +9,9 @@ import gleam/string
 import reef_fhirpath/ast
 import reef_fhirpath/context.{type EvaluationContext}
 import reef_fhirpath/datetime.{type Temporal}
-import reef_fhirpath/model
 import reef_fhirpath/error.{type EvaluationError}
 import reef_fhirpath/indexing
+import reef_fhirpath/model
 import reef_fhirpath/navigation
 import reef_fhirpath/operators
 import reef_fhirpath/parser
@@ -433,15 +433,18 @@ fn call_function(
         Ok(kept) -> Ok([value.Boolean(list.length(kept) == list.length(focus))])
         Error(e) -> Error(e)
       }
-    "repeat", [projection] ->
-      repeat_focus(focus, projection, True, context)
-    "repeatAll", [projection] ->
-      repeat_focus(focus, projection, False, context)
+    "repeat", [projection] -> repeat_focus(focus, projection, True, context)
+    "repeatAll", [projection] -> repeat_focus(focus, projection, False, context)
     "aggregate", [agg] -> aggregate_focus(focus, agg, option.None, context)
     "aggregate", [agg, init] ->
       case evaluate(init, context) {
         Ok(init_val) ->
-          aggregate_focus(focus, agg, list.first(init_val) |> option.from_result, context)
+          aggregate_focus(
+            focus,
+            agg,
+            list.first(init_val) |> option.from_result,
+            context,
+          )
         Error(e) -> Error(e)
       }
 
@@ -840,7 +843,9 @@ fn repeat_loop(
             Ok(outputs) -> {
               let next = case dedup {
                 True ->
-                  distinct(list.filter(outputs, fn(v) { !list.contains(seen, v) }))
+                  distinct(
+                    list.filter(outputs, fn(v) { !list.contains(seen, v) }),
+                  )
                 False -> outputs
               }
               case next {
